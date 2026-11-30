@@ -1,46 +1,52 @@
 .settings-panel {
   width: min(100%, 920px);
   display: grid;
-  gap: 28px;
-  padding: 6px 4px 2px;
+  gap: 24px;
+  padding: 2px 0 12px;
 }
 
-.settings-panel__header {
+.settings-panel__appearance-bar {
   display: flex;
   justify-content: space-between;
-  align-items: start;
-  gap: 20px;
-}
-
-.settings-panel__header h3 {
-  margin: 0 0 8px;
-  font-size: 1.92rem;
-  line-height: 1;
-  letter-spacing: -0.05em;
-}
-
-.settings-panel__header p {
-  margin: 0;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-border-soft);
+  background: var(--color-surface-1);
 }
 
 .settings-panel__theme-switcher {
   display: inline-flex;
-  gap: 8px;
-  padding: 6px;
-  border-radius: 16px;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
   border: 1px solid var(--color-border-soft);
   background: var(--color-surface-soft);
 }
 
 .settings-panel__theme-button {
-  min-height: 38px;
+  min-height: 36px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 0 14px;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   color: var(--color-text-secondary);
+  font-weight: 550;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.settings-panel__theme-button:hover {
+  color: var(--color-text-primary);
+}
+
+.settings-panel__theme-button:active {
+  transform: scale(0.97);
 }
 
 .settings-panel__theme-button--active {
@@ -50,23 +56,20 @@
 
 .settings-panel__section {
   display: grid;
-  gap: 18px;
-}
-
-.settings-panel__section--behavior {
-  padding-top: 4px;
+  gap: 16px;
+  padding-top: 18px;
   border-top: 1px solid var(--color-border-soft);
 }
 
 .settings-panel__group {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .settings-panel__combobox .combobox__trigger,
 .settings-panel__directory-input {
-  min-height: 52px;
-  border-radius: 16px;
+  min-height: 46px;
+  border-radius: var(--radius-control);
 }
 
 .settings-panel__field-row {
@@ -77,9 +80,9 @@
 }
 
 .settings-panel__browse-button {
-  min-width: 120px;
-  min-height: 52px;
-  border-radius: 16px;
+  min-width: 118px;
+  min-height: 46px;
+  border-radius: var(--radius-control);
 }
 
 .settings-panel__toggle {
@@ -88,25 +91,38 @@
   justify-content: space-between;
   align-items: center;
   gap: 18px;
-  padding: 20px 18px;
-  border-radius: 20px;
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--color-border-soft);
   background: var(--color-surface-1);
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out);
+}
+
+.settings-panel__toggle:hover:not(.settings-panel__toggle--disabled) {
+  border-color: var(--color-border-strong);
+}
+
+.settings-panel__toggle:has(input:focus-visible) {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 .settings-panel__toggle-copy {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 
 .settings-panel__toggle-copy strong {
-  font-size: 1.02rem;
+  font-size: 0.98rem;
+  font-weight: 600;
 }
 
 .settings-panel__toggle-copy p {
   margin: 0;
   color: var(--text-muted);
-  font-size: 0.94rem;
+  font-size: 0.9rem;
 }
 
 .settings-panel__toggle input {
@@ -117,7 +133,7 @@
 }
 
 .settings-panel__toggle--disabled {
-  opacity: 0.72;
+  opacity: 0.65;
 }
 
 .settings-panel__toggle--disabled input {
@@ -131,24 +147,24 @@
 }
 
 .settings-panel__switch {
-  width: 46px;
-  height: 26px;
+  width: 44px;
+  height: 24px;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   padding: 3px;
   border-radius: 999px;
   background: var(--color-control-bg-active);
-  transition: background 140ms ease;
+  transition: background var(--duration-fast) var(--ease-out);
 }
 
 .settings-panel__switch-thumb {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
   background: var(--settings-switch-thumb);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--color-shadow) 28%, transparent);
-  transition: transform 140ms ease;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-shadow) 28%, transparent);
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .settings-panel__switch--active {
@@ -160,7 +176,7 @@
 }
 
 @media (max-width: 860px) {
-  .settings-panel__header {
+  .settings-panel__appearance-bar {
     flex-direction: column;
     align-items: stretch;
   }

@@ -58,7 +58,13 @@
   font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.region-selector__selection-label--inside {
+  top: 10px;
+  left: 10px;
 }
 
 .region-selector__handle {

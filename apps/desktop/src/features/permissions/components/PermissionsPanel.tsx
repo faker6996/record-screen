@@ -40,34 +40,21 @@ export function PermissionsPanel({
 
   return (
     <section className="permissions-panel">
-      <article className="permissions-panel__hero">
-        <div className="permissions-panel__hero-copy">
-          <p className="eyebrow">Readiness</p>
-          <h3>{pendingCount === 0 ? 'Ready to record' : 'Setup needed'}</h3>
-          <p className="subtle-copy">Check access.</p>
-        </div>
-
-        <div className="permissions-panel__hero-pills">
-          <span className="pill pill-granted">
-            <CheckCircle2 aria-hidden="true" size={14} strokeWidth={1.9} />
-            {grantedCount} granted
-          </span>
-          <span className={`pill pill-${pendingCount === 0 ? 'granted' : 'pending'}`}>
-            <AlertCircle aria-hidden="true" size={14} strokeWidth={1.9} />
-            {pendingCount === 0 ? 'All clear' : `${pendingCount} pending`}
-          </span>
-        </div>
-      </article>
-
-      <div className="permissions-panel__toolbar">
+      <article className="permissions-panel__summary-bar">
         <div className="permissions-panel__summary-copy">
-          <strong>{pendingCount === 0 ? 'Ready to test' : 'Needs setup'}</strong>
-          <span className="subtle-copy">
-            {pendingCount === 0
-              ? 'All clear.'
-              : `${pendingCount} item${pendingCount === 1 ? '' : 's'} pending.`}
-          </span>
+          <strong>{pendingCount === 0 ? 'All permissions ready' : 'Setup needed'}</strong>
+          <div className="permissions-panel__hero-pills">
+            <span className="pill pill-granted">
+              <CheckCircle2 aria-hidden="true" size={14} strokeWidth={1.9} />
+              {grantedCount} granted
+            </span>
+            <span className={`pill pill-${pendingCount === 0 ? 'granted' : 'pending'}`}>
+              <AlertCircle aria-hidden="true" size={14} strokeWidth={1.9} />
+              {pendingCount === 0 ? 'All clear' : `${pendingCount} pending`}
+            </span>
+          </div>
         </div>
+
         <button
           className="button button--secondary"
           onClick={() => void onRefreshPermissions()}
@@ -76,21 +63,17 @@ export function PermissionsPanel({
           <RefreshCw aria-hidden="true" size={16} strokeWidth={1.9} />
           Refresh
         </button>
-      </div>
-
-      <div className="permissions-panel__summary">
-        <strong>{pendingCount === 0 ? 'System clear' : 'Action needed'}</strong>
-        <span className={`pill pill-${pendingCount === 0 ? 'granted' : 'pending'}`}>
-          {pendingCount === 0 ? '0 pending' : `${pendingCount} pending`}
-        </span>
-      </div>
+      </article>
 
       <div className="permissions-panel__list">
         {permissions.map((permission) => (
           <article className="permissions-panel__item" key={permission.name}>
             <div className="permissions-panel__headline">
               <div className="permissions-panel__status-mark">
-                <span className="permissions-panel__status-icon" aria-hidden="true">
+                <span
+                  className={`permissions-panel__status-icon permissions-panel__status-icon--${permission.status}`}
+                  aria-hidden="true"
+                >
                   {permission.status === 'granted' ? (
                     <CheckCircle2 size={18} strokeWidth={1.9} />
                   ) : permission.status === 'pending' ? (

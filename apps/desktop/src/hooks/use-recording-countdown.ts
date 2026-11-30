@@ -115,6 +115,13 @@ export function useRecordingCountdown({
       resetStartupState()
       try {
         await toggleRecordingNow()
+        onClearError?.()
+      } catch (error) {
+        onError(
+          error instanceof Error
+            ? error.message
+            : 'Unable to stop the recorder.',
+        )
       } finally {
         finishToggleAttempt()
       }
@@ -133,6 +140,7 @@ export function useRecordingCountdown({
     finishToggleAttempt,
     isStartingRecording,
     onClearError,
+    onError,
     resetStartupState,
     status,
     toggleRecordingNow,

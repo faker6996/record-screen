@@ -204,15 +204,44 @@ export function RecentSessionsPanel({
     }
   }
 
+  useEffect(() => {
+    if (!selectedSessionId && !pendingDelete) {
+      return
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') {
+        return
+      }
+
+      if (pendingDelete) {
+        if (!isDeleting) {
+          setPendingDelete(null)
+        }
+        return
+      }
+
+      if (selectedSessionId) {
+        closePreview()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isDeleting, pendingDelete, selectedSessionId])
+
   return (
     <section className="sessions-panel">
       <div className="sessions-panel__shell">
-        <div className="sessions-panel__header">
-          <div>
-            <h3>Recent Sessions</h3>
-            <p className="subtle-copy">Your latest recordings saved to disk.</p>
-          </div>
-          {sessions.length > 0 ? (
+        {sessions.length > 0 ? (
+          <div className="sessions-panel__header">
+            <p className="sessions-panel__count">
+              {selectedSessionIds.length > 0
+                ? `${selectedSessionIds.length} of ${sessions.length} selected`
+                : `${sessions.length} recording${sessions.length === 1 ? '' : 's'}`}
+            </p>
             <div className="sessions-panel__bulk-actions">
               <button
                 className="button button--secondary sessions-panel__bulk-button"
@@ -255,8 +284,8 @@ export function RecentSessionsPanel({
                 Delete all
               </button>
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
 
         {sessions.length === 0 ? (
           <div className="sessions-panel__empty">
@@ -278,6 +307,7 @@ export function RecentSessionsPanel({
                 >
                   <label className="sessions-panel__checkbox">
                     <input
+                      aria-label={`Select ${filenameFromPath(session.location)}`}
                       checked={selectedSessionIds.includes(session.id)}
                       onChange={() => {
                         toggleSessionSelection(session.id)
@@ -342,13 +372,23 @@ export function RecentSessionsPanel({
       </div>
 
       {selectedSession ? (
-        <div className="sessions-panel__viewer-backdrop" role="presentation">
+        <div
+          className="sessions-panel__viewer-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              closePreview()
+            }
+          }}
+          role="presentation"
+        >
           <section
             aria-label={`Preview ${filenameFromPath(selectedSession.location)}`}
+            aria-modal="true"
             className="sessions-panel__viewer"
+            role="dialog"
           >
             <div className="sessions-panel__viewer-header">
-              <div>
+              <div className="sessions-panel__viewer-title">
                 <strong>{filenameFromPath(selectedSession.location)}</strong>
                 <p className="subtle-copy">
                   {selectedSession.startedAt} • {selectedSession.sizeLabel}
@@ -356,6 +396,7 @@ export function RecentSessionsPanel({
               </div>
 
               <button
+                aria-label="Close preview"
                 className="sessions-panel__viewer-close"
                 onClick={() => {
                   closePreview()
@@ -505,10 +546,20 @@ export function RecentSessionsPanel({
       ) : null}
 
       {pendingDelete ? (
-        <div className="sessions-panel__confirm-backdrop" role="presentation">
+        <div
+          className="sessions-panel__confirm-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isDeleting) {
+              setPendingDelete(null)
+            }
+          }}
+          role="presentation"
+        >
           <section
             aria-label="Confirm deletion"
+            aria-modal="true"
             className="sessions-panel__confirm-dialog"
+            role="dialog"
           >
             <strong>Move recordings to Trash</strong>
             <p className="subtle-copy">{pendingDelete.message}</p>

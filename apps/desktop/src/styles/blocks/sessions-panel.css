@@ -4,27 +4,24 @@
 
 .sessions-panel__shell {
   display: grid;
-  gap: 18px;
-  padding: 18px 16px 0;
-}
-
-.sessions-panel__header h3 {
-  margin: 0 0 6px;
-  font-size: 1.9rem;
-  line-height: 1;
-  letter-spacing: -0.05em;
-}
-
-.sessions-panel__header p {
-  margin: 0;
+  gap: 16px;
+  padding: 2px 0 12px;
 }
 
 .sessions-panel__header {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  align-items: end;
+  align-items: center;
   flex-wrap: wrap;
+}
+
+.sessions-panel__count {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
 }
 
 .sessions-panel__bulk-actions {
@@ -35,7 +32,7 @@
 }
 
 .sessions-panel__bulk-button {
-  min-height: 40px;
+  min-height: 38px;
 }
 
 .sessions-panel__bulk-button--danger,
@@ -48,12 +45,13 @@
 .sessions-panel__bulk-button--danger:hover:not(:disabled),
 .sessions-panel__row-action--danger:hover:not(:disabled),
 .sessions-panel__viewer-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-danger) 9%, var(--color-surface-soft));
+  background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface-soft));
+  border-color: color-mix(in srgb, var(--color-danger) 42%, var(--color-border-soft));
 }
 
 .sessions-panel__list {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .sessions-panel__row {
@@ -61,10 +59,18 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 14px;
   align-items: center;
-  padding: 16px;
-  border-radius: 20px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--color-border-soft);
   background: var(--color-surface-1);
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out);
+}
+
+.sessions-panel__row:hover {
+  border-color: var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-surface-soft) 50%, var(--color-surface-1));
 }
 
 .sessions-panel__checkbox {
@@ -88,13 +94,18 @@
   width: 18px;
   height: 18px;
   border-radius: 6px;
-  border: 1px solid var(--color-border-soft);
+  border: 1px solid var(--color-border-strong);
   background: var(--color-surface-soft);
   box-shadow: inset 0 0 0 0 color-mix(in srgb, var(--color-accent) 0%, transparent);
   transition:
-    background 140ms ease,
-    border-color 140ms ease,
-    box-shadow 140ms ease;
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.sessions-panel__checkbox input:focus-visible + .sessions-panel__checkbox-ui {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 .sessions-panel__checkbox input:checked + .sessions-panel__checkbox-ui {
@@ -148,19 +159,41 @@
 
 .sessions-panel__row-copy span {
   color: var(--text-muted);
-  font-size: 0.94rem;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .sessions-panel__row-action,
 .sessions-panel__viewer-close {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-border-soft);
   background: var(--color-surface-soft);
   color: var(--text-main);
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.sessions-panel__row-action:hover:not(:disabled),
+.sessions-panel__viewer-close:hover:not(:disabled) {
+  background: var(--color-control-bg-hover);
+  border-color: var(--color-control-border-strong);
+}
+
+.sessions-panel__row-action:active:not(:disabled),
+.sessions-panel__viewer-close:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.sessions-panel__row-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .sessions-panel__row-actions {
@@ -194,6 +227,7 @@
   padding: 24px;
   background: color-mix(in srgb, var(--color-bg-base) 70%, transparent);
   backdrop-filter: blur(10px);
+  animation: sessions-backdrop-in var(--duration-base) var(--ease-out) both;
 }
 
 .sessions-panel__viewer {
@@ -201,10 +235,11 @@
   display: grid;
   gap: 16px;
   padding: 18px;
-  border-radius: 28px;
+  border-radius: var(--radius-modal);
   border: 1px solid var(--color-border-soft);
   background: var(--color-surface-3);
   box-shadow: var(--shadow);
+  animation: sessions-modal-in var(--duration-modal) var(--ease-out) both;
 }
 
 .sessions-panel__viewer-header {
@@ -214,20 +249,28 @@
   align-items: start;
 }
 
+.sessions-panel__viewer-title {
+  min-width: 0;
+}
+
 .sessions-panel__viewer-header strong {
   display: block;
   margin-bottom: 4px;
   font-size: 1.05rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sessions-panel__viewer-header p {
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .sessions-panel__viewer-stage {
   position: relative;
   overflow: hidden;
-  border-radius: 22px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--color-border-soft);
   background: var(--media-stage-bg);
 }
@@ -303,6 +346,7 @@
   padding: 24px;
   background: color-mix(in srgb, var(--color-bg-base) 62%, transparent);
   backdrop-filter: blur(8px);
+  animation: sessions-backdrop-in var(--duration-fast) var(--ease-out) both;
 }
 
 .sessions-panel__confirm-dialog {
@@ -310,10 +354,11 @@
   display: grid;
   gap: 12px;
   padding: 20px;
-  border-radius: 24px;
+  border-radius: var(--radius-modal);
   border: 1px solid var(--color-border-soft);
   background: var(--color-surface-3);
   box-shadow: var(--shadow);
+  animation: sessions-modal-in var(--duration-base) var(--ease-out) both;
 }
 
 .sessions-panel__confirm-dialog p {
@@ -330,6 +375,28 @@
 @keyframes sessions-panel-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes sessions-backdrop-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sessions-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 

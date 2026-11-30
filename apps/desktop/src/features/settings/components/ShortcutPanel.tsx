@@ -109,21 +109,17 @@ export function ShortcutPanel({
 
   return (
     <section className="shortcut-panel">
-      <header className="shortcut-panel__header">
-        <div>
-          <h3>Global Shortcuts</h3>
-          <p className="subtle-copy">
-            Edit each binding directly, then save to re-register it with the desktop shell.
-          </p>
-        </div>
-      </header>
-
       <div className="shortcut-panel__list">
         {shortcuts.map((shortcut, index) => {
           const isEditing = editingAction === shortcut.action
 
           return (
-            <article className="shortcut-panel__item" key={shortcut.action}>
+            <article
+              className={`shortcut-panel__item ${
+                isEditing ? 'shortcut-panel__item--editing' : ''
+              }`}
+              key={shortcut.action}
+            >
               <div className="shortcut-panel__copy">
                 <strong>{shortcut.label}</strong>
                 <p className="subtle-copy">{shortcut.description}</p>
@@ -159,6 +155,30 @@ export function ShortcutPanel({
                       autoFocus
                       className="text-input shortcut-panel__capture-input"
                       onKeyDown={(event) => {
+                        if (
+                          event.key === 'Escape' &&
+                          !event.metaKey &&
+                          !event.ctrlKey &&
+                          !event.altKey &&
+                          !event.shiftKey
+                        ) {
+                          event.preventDefault()
+                          setEditingAction(null)
+                          setDraftAccelerator('')
+                          return
+                        }
+                        if (
+                          event.key === 'Enter' &&
+                          !event.metaKey &&
+                          !event.ctrlKey &&
+                          !event.altKey &&
+                          !event.shiftKey &&
+                          draftAccelerator.trim()
+                        ) {
+                          event.preventDefault()
+                          void saveShortcut()
+                          return
+                        }
                         event.preventDefault()
                         const accelerator = captureAccelerator(event)
                         if (accelerator) {

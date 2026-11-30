@@ -378,10 +378,16 @@ export function RegionSelectorSurface() {
         }
         let rect = selectionRect
         if (dragMode.kind === 'draw') {
-          rect = clampRectToBounds(
-            normalizeRect(dragMode.start, { x: event.clientX, y: event.clientY }),
-            context,
-          )
+          const rawRect = normalizeRect(dragMode.start, {
+            x: event.clientX,
+            y: event.clientY,
+          })
+          if (rawRect.width < 12 || rawRect.height < 12) {
+            setDragMode(null)
+            setSelectionRect(context.initialRegion ?? null)
+            return
+          }
+          rect = clampRectToBounds(rawRect, context)
         }
         setDragMode(null)
 
@@ -416,8 +422,12 @@ export function RegionSelectorSurface() {
             height: selectionRect.height,
           }}
         >
-          <div className="region-selector__selection-label">
-            {Math.round(selectionRect.width)} x {Math.round(selectionRect.height)}
+          <div
+            className={`region-selector__selection-label ${
+              selectionRect.top < 42 ? 'region-selector__selection-label--inside' : ''
+            }`}
+          >
+            {Math.round(selectionRect.width)} × {Math.round(selectionRect.height)}
           </div>
           <span className="region-selector__handle region-selector__handle--nw" />
           <span className="region-selector__handle region-selector__handle--n" />

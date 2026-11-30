@@ -59,6 +59,10 @@
 }
 
 .recorder-panel__status-meta {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: var(--recorder-status-meta-bg);
   border: 1px solid var(--recorder-status-meta-border);
   color: var(--recorder-status-meta-fg);
@@ -66,10 +70,10 @@
 
 .recorder-panel__title {
   margin: 0;
-  font-size: clamp(2rem, 3.2vw, 2.5rem);
-  line-height: 0.96;
-  letter-spacing: -0.05em;
-  font-weight: 650;
+  font-size: 2.15rem;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 680;
   color: var(--text-main);
 }
 
@@ -147,13 +151,24 @@
   border: 1px solid var(--recorder-button-border);
   box-shadow: var(--recorder-button-shadow);
   transition:
-    transform 180ms ease,
-    border-color 180ms ease,
-    background 180ms ease;
+    transform var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out),
+    background var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
 }
 
-.recorder-panel__record-button:hover {
-  transform: translateY(-1px);
+.recorder-panel__record-button:hover:not(:disabled) {
+  transform: scale(1.02);
+}
+
+.recorder-panel__record-button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.recorder-panel__record-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .recorder-panel__record-button--idle {
@@ -273,11 +288,11 @@
 }
 
 .recorder-panel__timer {
-  font-size: clamp(2rem, 4vw, 2.7rem);
-  line-height: 1;
-  letter-spacing: -0.08em;
+  font-size: 2.35rem;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
-  font-weight: 300;
+  font-weight: 400;
   color: var(--text-main);
 }
 
@@ -285,8 +300,8 @@
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  font-size: clamp(1.35rem, 3vw, 1.8rem);
-  letter-spacing: -0.04em;
+  font-size: 1.55rem;
+  letter-spacing: -0.02em;
   color: var(--color-warning);
 }
 
@@ -297,18 +312,19 @@
 }
 
 .recorder-panel__pause-button {
-  min-height: 48px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 10px;
   padding: 0 16px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-control-bg);
   border: 1px solid var(--color-control-border-strong);
   color: var(--text-main);
   transition:
-    background 140ms ease,
-    transform 140ms ease;
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 @keyframes recorder-panel-spin {
@@ -321,9 +337,18 @@
   }
 }
 
-.recorder-panel__pause-button:hover {
+.recorder-panel__pause-button:hover:not(:disabled) {
   background: var(--color-control-bg-hover);
-  transform: translateY(-1px);
+}
+
+.recorder-panel__pause-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.recorder-panel__pause-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .recorder-panel__pause-button span {
@@ -362,15 +387,17 @@
 
 .recorder-panel__region-runtime-size {
   color: var(--text-main);
-  font-size: 1.2rem;
-  font-weight: 700;
-  letter-spacing: -0.04em;
+  font-size: 1.15rem;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .recorder-panel__region-runtime-meta {
   color: var(--text-muted);
   font-size: 0.82rem;
   line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 
 .recorder-panel__control-grid {
@@ -385,7 +412,7 @@
   gap: 14px;
   overflow: visible;
   padding: 18px;
-  border-radius: 20px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--recorder-card-border);
   background: var(--recorder-card-bg);
   box-shadow: var(--recorder-card-shadow);
@@ -488,13 +515,18 @@
 
 .recorder-panel__switch {
   position: relative;
-  width: 36px;
-  height: 20px;
+  width: 38px;
+  height: 22px;
   padding: 0;
   border-radius: 999px;
   background: var(--recorder-switch-off);
   border: 0;
-  transition: background 140ms ease;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.recorder-panel__switch:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 .recorder-panel__switch--active {
@@ -505,11 +537,11 @@
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
   background: var(--recorder-switch-thumb);
-  transition: transform 140ms ease;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .recorder-panel__switch--active .recorder-panel__switch-thumb {
@@ -535,6 +567,7 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
 }
 
 .recorder-panel__mic-level-track {

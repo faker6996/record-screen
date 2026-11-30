@@ -514,12 +514,13 @@ export function useDesktopState() {
 
   const toggleRecordingNow = useCallback(async () => {
     const currentSnapshot = snapshotRef.current
+    const previousRecorder = recorderRef.current
     const optimisticRecorder =
-      recorderRef.current?.status === 'idle'
-        ? optimisticRecorderStart(currentSnapshot, recorderRef.current)
-        : recorderRef.current?.status === 'recording' ||
-            recorderRef.current?.status === 'paused'
-          ? optimisticRecorderFinalizing(currentSnapshot, recorderRef.current)
+      previousRecorder?.status === 'idle'
+        ? optimisticRecorderStart(currentSnapshot, previousRecorder)
+        : previousRecorder?.status === 'recording' ||
+            previousRecorder?.status === 'paused'
+          ? optimisticRecorderFinalizing(currentSnapshot, previousRecorder)
           : null
 
     if (optimisticRecorder) {
@@ -529,12 +530,21 @@ export function useDesktopState() {
       })
     }
 
-    const recorder = await desktopClient.toggleRecording()
+    try {
+      const recorder = await desktopClient.toggleRecording()
 
-    startTransition(() => {
-      setRecorder(recorder)
-      setActionError(null)
-    })
+      startTransition(() => {
+        setRecorder(recorder)
+        setActionError(null)
+      })
+    } catch (error) {
+      if (previousRecorder) {
+        startTransition(() => {
+          setRecorder(previousRecorder)
+        })
+      }
+      throw error
+    }
   }, [])
 
   const {

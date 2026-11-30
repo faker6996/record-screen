@@ -113,14 +113,15 @@ export function SettingsPanel({
 
   return (
     <section className="settings-panel">
-      <header className="settings-panel__header">
-        <div>
-          <h3>Settings</h3>
-          <p className="subtle-copy">Configure recording quality and app behavior.</p>
+      <div className="settings-panel__appearance-bar">
+        <div className="settings-panel__toggle-copy">
+          <strong>Appearance</strong>
+          <p>Switch between dark and light interface surfaces.</p>
         </div>
 
-        <div className="settings-panel__theme-switcher" aria-label="Theme mode">
+        <div className="settings-panel__theme-switcher" role="group" aria-label="Theme mode">
           <button
+            aria-pressed={themeMode === 'dark'}
             className={`settings-panel__theme-button ${
               themeMode === 'dark' ? 'settings-panel__theme-button--active' : ''
             }`}
@@ -133,6 +134,7 @@ export function SettingsPanel({
             Dark
           </button>
           <button
+            aria-pressed={themeMode === 'light'}
             className={`settings-panel__theme-button ${
               themeMode === 'light' ? 'settings-panel__theme-button--active' : ''
             }`}
@@ -145,7 +147,7 @@ export function SettingsPanel({
             Light
           </button>
         </div>
-      </header>
+      </div>
 
       <div className="settings-panel__section">
         <p className="eyebrow">Output</p>

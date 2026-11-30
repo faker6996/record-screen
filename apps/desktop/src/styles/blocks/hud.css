@@ -90,10 +90,14 @@
   padding: 0;
   border-radius: 999px;
   transition:
-    background 140ms ease,
-    color 140ms ease,
-    opacity 140ms ease,
-    transform 140ms ease;
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+.hud__icon-button:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .hud__action-button {

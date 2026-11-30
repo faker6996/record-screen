@@ -29,10 +29,30 @@ type LauncherTab =
 
 type ThemeMode = 'dark' | 'light'
 
+const THEME_STORAGE_KEY = 'record-screen:theme-mode'
+
+function readInitialThemeMode(): ThemeMode {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY)
+      if (saved === 'dark' || saved === 'light') {
+        return saved
+      }
+    } catch {
+      // Ignore storage access errors in restricted webviews.
+    }
+
+    if (window.matchMedia?.('(prefers-color-scheme: light)').matches) {
+      return 'light'
+    }
+  }
+
+  return 'dark'
+}
+
 const launcherTabs: Array<{
   id: LauncherTab
   label: string
-  eyebrow: string
   icon: ReactElement
   title: string
   description: string
@@ -40,7 +60,6 @@ const launcherTabs: Array<{
   {
     id: 'recorder',
     label: 'Record',
-    eyebrow: 'Recorder',
     icon: <Video aria-hidden="true" size={16} strokeWidth={1.9} />,
     title: 'Ready to record',
     description: 'Select your target and start capturing.',
@@ -48,34 +67,30 @@ const launcherTabs: Array<{
   {
     id: 'recent',
     label: 'Recent',
-    eyebrow: 'Recent sessions',
     icon: <Clock3 aria-hidden="true" size={16} strokeWidth={1.9} />,
-    title: 'Recent clips',
-    description: 'Open recent recordings.',
+    title: 'Recent recordings',
+    description: 'Preview, export, or clean up clips saved to disk.',
   },
   {
     id: 'settings',
     label: 'Settings',
-    eyebrow: 'Defaults',
     icon: <Settings aria-hidden="true" size={16} strokeWidth={1.9} />,
-    title: 'Defaults',
-    description: 'Theme, quality, output.',
+    title: 'Settings',
+    description: 'Configure appearance, output quality, and recording behavior.',
   },
   {
     id: 'shortcuts',
     label: 'Shortcuts',
-    eyebrow: 'Keyboard control',
     icon: <Keyboard aria-hidden="true" size={16} strokeWidth={1.9} />,
-    title: 'Shortcuts',
-    description: 'Control the app anywhere.',
+    title: 'Global shortcuts',
+    description: 'Control recording from anywhere on your desktop.',
   },
   {
     id: 'permissions',
     label: 'Permissions',
-    eyebrow: 'Readiness',
     icon: <ShieldCheck aria-hidden="true" size={16} strokeWidth={1.9} />,
     title: 'Permissions',
-    description: 'Check what is ready.',
+    description: 'Verify system capture and microphone access.',
   },
 ]
 
@@ -164,15 +179,7 @@ function TargetPreviewApp() {
 
 function LauncherApp() {
   const [activeTab, setActiveTab] = useState<LauncherTab>('recorder')
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
-    if (typeof window !== 'undefined' && window.matchMedia) {
-      return window.matchMedia('(prefers-color-scheme: light)').matches
-        ? 'light'
-        : 'dark'
-    }
-
-    return 'dark'
-  })
+  const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialThemeMode)
   const {
     actionError,
     error,
@@ -211,6 +218,11 @@ function LauncherApp() {
 
   useEffect(() => {
     document.body.dataset.theme = themeMode
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, themeMode)
+    } catch {
+      // Ignore storage write errors in restricted webviews.
+    }
     return () => {
       delete document.body.dataset.theme
     }
@@ -373,6 +385,7 @@ function LauncherApp() {
           <nav className="launcher-nav" aria-label="Launcher sections">
             {launcherTabs.map((tab) => (
               <button
+                aria-current={activeTab === tab.id ? 'page' : undefined}
                 className={`launcher-nav__item ${
                   activeTab === tab.id ? 'launcher-nav__item--active' : ''
                 }`}
@@ -416,11 +429,8 @@ function LauncherApp() {
         >
           {activeTab !== 'recorder' ? (
             <header className="launcher-stage__header launcher-stage__header--compact">
-              <div>
-                <p className="eyebrow">{activeTabConfig.eyebrow}</p>
-                <h1>{activeTabConfig.title}</h1>
-                <p className="launcher-stage__copy">{activeTabConfig.description}</p>
-              </div>
+              <h1>{activeTabConfig.title}</h1>
+              <p className="launcher-stage__copy">{activeTabConfig.description}</p>
             </header>
           ) : null}
 

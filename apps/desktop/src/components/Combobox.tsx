@@ -205,14 +205,18 @@ export function Combobox({
                   onKeyDown={(event) => {
                     handleOptionKeyDown(event, index)
                   }}
+                  onPointerEnter={() => {
+                    setActiveIndex(index)
+                  }}
                   ref={(node) => {
                     optionRefs.current[index] = node
                   }}
                   role="option"
                   tabIndex={index === activeIndex ? 0 : -1}
+                  title={option.label}
                   type="button"
                 >
-                  <span>{option.label}</span>
+                  <span className="combobox__option-label">{option.label}</span>
                   {isSelected ? (
                     <Check aria-hidden="true" className="combobox__check" size={15} strokeWidth={2.2} />
                   ) : null}

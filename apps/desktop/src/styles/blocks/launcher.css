@@ -27,24 +27,27 @@ body[data-surface='hud'] .launcher-shell {
 }
 
 .launcher--loading {
+  display: grid;
   place-items: center;
+  padding: 24px;
 }
 
 .launcher__state-panel {
-  max-width: 560px;
+  max-width: 520px;
 }
 
 .launcher__state-panel h1,
 .launcher-stage__header h1 {
-  margin: 8px 0 10px;
-  font-size: clamp(2.3rem, 4vw, 3.6rem);
-  line-height: 0.92;
-  letter-spacing: -0.06em;
-  font-weight: 700;
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-weight: 680;
 }
 
 .launcher__state-panel p,
 .launcher-stage__copy {
+  margin: 0;
   color: var(--text-muted);
 }
 
@@ -99,31 +102,35 @@ body[data-surface='hud'] .launcher-shell {
 }
 
 .launcher-nav__item {
-  min-height: 44px;
+  min-height: 42px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 16px;
-  border-radius: 16px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-muted);
-  font-size: 1rem;
+  font-size: 0.96rem;
   font-weight: 540;
   transition:
-    background 140ms ease,
-    color 140ms ease,
-    transform 140ms ease;
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
 
 .launcher-nav__item:hover {
   background: var(--color-surface-soft);
   color: var(--text-main);
-  transform: translateX(2px);
+}
+
+.launcher-nav__item:active {
+  transform: scale(0.985);
 }
 
 .launcher-nav__item--active {
   background: var(--color-surface-strong);
   color: var(--text-main);
+  font-weight: 600;
 }
 
 .launcher-nav__marker {
@@ -195,26 +202,26 @@ body[data-surface='hud'] .launcher-shell {
 }
 
 .launcher-stage__header--compact {
-  max-width: 900px;
+  width: min(100%, 920px);
+  gap: 6px;
 }
 
 .launcher-stage__header--compact h1 {
-  margin: 2px 0 4px;
-  font-size: clamp(1.9rem, 3vw, 2.45rem);
-  line-height: 0.96;
-  letter-spacing: -0.05em;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
 }
 
 .launcher-stage__header--compact .launcher-stage__copy {
   max-width: 640px;
-  font-size: 1rem;
-  line-height: 1.55;
+  font-size: 0.96rem;
+  line-height: 1.5;
 }
 
 .launcher-stage__copy {
-  max-width: 540px;
-  font-size: 1.04rem;
-  line-height: 1.65;
+  max-width: 560px;
+  font-size: 0.98rem;
+  line-height: 1.55;
 }
 
 .launcher-stage__body {
@@ -227,6 +234,23 @@ body[data-surface='hud'] .launcher-shell {
   justify-items: center;
   gap: 18px;
   padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-border-strong) 80%, transparent) transparent;
+}
+
+.launcher-stage__body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.launcher-stage__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.launcher-stage__body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-border-strong) 80%, transparent);
+  background-clip: padding-box;
 }
 
 .launcher-stage__body--recorder {

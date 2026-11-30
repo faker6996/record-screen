@@ -1,25 +1,14 @@
 .shortcut-panel {
-  width: min(100%, 860px);
+  width: min(100%, 920px);
   display: grid;
-  gap: 20px;
-  padding: 6px 4px 2px;
-}
-
-.shortcut-panel__header h3 {
-  margin: 0 0 8px;
-  font-size: 1.92rem;
-  line-height: 1;
-  letter-spacing: -0.05em;
-}
-
-.shortcut-panel__header p {
-  margin: 0;
+  gap: 18px;
+  padding: 2px 0 12px;
 }
 
 .shortcut-panel__list {
   display: grid;
   border: 1px solid var(--color-border-soft);
-  border-radius: 22px;
+  border-radius: var(--radius-card);
   background: var(--color-surface-1);
   overflow: hidden;
 }
@@ -27,10 +16,20 @@
 .shortcut-panel__item {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 16px;
   align-items: center;
-  padding: 20px 18px;
+  padding: 18px;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.shortcut-panel__item:hover {
+  background: color-mix(in srgb, var(--color-surface-soft) 50%, transparent);
+}
+
+.shortcut-panel__item--editing {
+  align-items: start;
+  background: color-mix(in srgb, var(--color-surface-soft) 65%, transparent);
 }
 
 .shortcut-panel__copy {
@@ -39,19 +38,20 @@
 
 .shortcut-panel__copy strong {
   display: block;
-  font-size: 1.02rem;
-  font-weight: 620;
+  font-size: 0.98rem;
+  font-weight: 600;
 }
 
 .shortcut-panel__copy p {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
+  font-size: 0.9rem;
 }
 
 .shortcut-panel__keys {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 4px;
 }
 
 .shortcut-panel__row-actions {
@@ -60,6 +60,7 @@
 }
 
 .shortcut-panel__editor {
+  grid-column: 2 / -1;
   display: grid;
   gap: 12px;
 }
@@ -109,6 +110,10 @@
   .shortcut-panel__item {
     grid-template-columns: 1fr;
     gap: 12px;
+  }
+
+  .shortcut-panel__editor {
+    grid-column: auto;
   }
 
   .shortcut-panel__keys {
