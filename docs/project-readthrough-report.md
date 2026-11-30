@@ -1,7 +1,7 @@
 # Báo Cáo Đọc Hiểu Dự Án Record Screen
 
 Ngày cập nhật: 2026-11-30  
-Phiên bản mã nguồn: `v0.1.36`
+Phiên bản mã nguồn: `v0.1.37`
 
 ## 1. Tổng quan
 
@@ -16,7 +16,7 @@ Phiên bản mã nguồn: `v0.1.36`
 - **Global Shortcuts** lưu xuống ổ đĩa, đổi trực tiếp trên UI và có rollback tự động khi đăng ký thất bại
 - **System Tray** đồng bộ theo trạng thái recorder, ẩn cửa sổ thay vì thoát hẳn, và tự động finalize bản ghi trước khi thoát app
 - **Native Capture Backends** tách riêng cho từng hệ điều hành
-- **Thư viện clip gần đây** quét file thực tế trên ổ đĩa, phát preview trực tiếp qua Tauri `assetProtocol`, mở file, mở thư mục, lưu bản sao và chuyển vào thùng rác
+- **Thư viện clip gần đây** quét file thực tế trên ổ đĩa, phát preview trực tiếp qua local HTTP Range server (`src-tauri/src/preview_server.rs`), mở file, mở thư mục, lưu bản sao và chuyển vào thùng rác
 
 ## 2. Triết lý kiến trúc & Sơ đồ tổng thể
 
@@ -94,7 +94,8 @@ sequenceDiagram
 - **Thoát app an toàn:** `RunEvent::ExitRequested` gọi `finalize_active_recording_before_exit` để đóng file MP4 sạch trước khi thoát.
 - **Tauri v2 Security & ACL:**
   - `src-tauri/capabilities/default.json` cấp quyền `core:default` cho cả 4 cửa sổ (`main`, `hud`, `region-selector`, `target-preview`).
-  - `src-tauri/tauri.conf.json` bật `assetProtocol` kết hợp feature `protocol-asset` để `<video>` stream trực tiếp file ghi hình trên máy.
+  - `src-tauri/src/preview_server.rs` cung cấp HTTP `200`/`206 Partial Content` streaming trên `127.0.0.1` với token tạm để `<video>` phát mượt và tua tức thì trên cả WebKitGTK Linux, WKWebView macOS và WebView2 Windows.
+  - `src-tauri/src/main.rs` tự động thiết lập `WEBKIT_DISABLE_DMABUF_RENDERER`, `WEBKIT_GST_DMABUF_SINK_DISABLED`, `WEBKIT_GST_DISABLE_GL_SINK` khi phát hiện GPU NVIDIA trên Linux để tránh lỗi màn hình xanh YUV của WebKitGTK 4.1.
 
 ## 5. Đặc tả chi tiết theo nền tảng
 

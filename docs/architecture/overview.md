@@ -40,7 +40,7 @@ flowchart TD
 
 - Launcher window and state wiring
 - Four Tauri window surfaces (`main`, `hud`, `region-selector`, `target-preview`) covered by Tauri v2 ACL capabilities (`src-tauri/capabilities/default.json`)
-- Tauri v2 `protocol-asset` enabled for direct streaming video preview in the Recent Sessions viewer
+- Embedded local HTTP Range preview server (`src-tauri/src/preview_server.rs`) for smooth, low-memory in-app video playback across WebKitGTK/WKWebView/WebView2, paired with automatic NVIDIA WebKitGTK DMABUF/GL sink workarounds on Linux (`src-tauri/src/main.rs`)
 - Separate HUD surface with lightweight state path and resilient error handling
 - Tray menu for launcher recall and recorder actions
 - Global shortcut registration with atomic rollback if OS shortcut re-registration fails

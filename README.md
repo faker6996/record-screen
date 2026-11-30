@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="Cross-Platform" />
     <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white" alt="Tauri v2" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
-    <img src="https://img.shields.io/badge/Rust-1.70+-000000?logo=rust&logoColor=white" alt="Rust" />
+    <img src="https://img.shields.io/badge/Rust-1.85+-000000?logo=rust&logoColor=white" alt="Rust 1.85+" />
   </p>
 </div>
 
@@ -58,11 +58,46 @@ Depending on your operating system, the app needs permission to capture your scr
 
 ## 📥 Installation
 
-*You can download the latest version of Record Screen from the Releases page.*
+You can install **Record Screen** using your OS package manager (recommended for easy updates) or download installers directly from the [GitHub Releases](https://github.com/faker6996/record-screen/releases/latest) page.
 
-- 🍏 **macOS:** Download the `.dmg` file, open it, and drag the app into your Applications folder.
-- 🪟 **Windows:** Download the `.exe` setup file and run the installer.
-- 🐧 **Linux:** Download the `.deb` package and install it via your package manager.
+### 🐧 Linux (Ubuntu / Debian) — APT Repository (Recommended)
+
+```bash
+curl -fsSL https://faker6996.github.io/record-screen/apt/record-screen-archive-keyring.asc \
+  | sudo gpg --dearmor --yes -o /usr/share/keyrings/record-screen-archive-keyring.gpg
+
+echo "deb [signed-by=/usr/share/keyrings/record-screen-archive-keyring.gpg] https://faker6996.github.io/record-screen/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/record-screen.list >/dev/null
+
+sudo apt update && sudo apt install -y record-screen
+```
+
+To update later:
+
+```bash
+sudo apt update && sudo apt upgrade -y
+```
+
+Or download the `.deb` package from [Releases](https://github.com/faker6996/record-screen/releases/latest) and run `sudo apt install ./record-screen_*_amd64.deb`. See [docs/distribution/linux.md](docs/distribution/linux.md) for details.
+
+### 🍏 macOS — Homebrew (Recommended)
+
+```bash
+brew tap faker6996/tap
+brew install --cask faker6996/tap/record-screen
+```
+
+To update later:
+
+```bash
+brew upgrade --cask record-screen
+```
+
+Or download the `.dmg` file from [Releases](https://github.com/faker6996/record-screen/releases/latest), open it, and drag **Record Screen** into your **Applications** folder. See [docs/distribution/macos.md](docs/distribution/macos.md) for details.
+
+### 🪟 Windows
+
+Download the latest `*-setup.exe` installer from [Releases](https://github.com/faker6996/record-screen/releases/latest) and run it. See [docs/distribution/windows.md](docs/distribution/windows.md) for details.
 
 ---
 
