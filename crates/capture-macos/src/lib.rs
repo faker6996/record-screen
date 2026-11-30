@@ -943,14 +943,18 @@ fn build_native_source_rect_from_dimensions(
 
 #[cfg(test)]
 mod tests {
+    use super::{native_recording_output_support_note_for, parse_macos_version};
+    #[cfg(target_os = "macos")]
     use super::{
         ScreenCaptureKitRecordingOutputState, build_native_source_rect_from_dimensions,
-        native_recording_output_support_note_for, parse_macos_version,
     };
+    #[cfg(target_os = "macos")]
     use capture::{CUSTOM_REGION_TARGET_ID, RecordingOptions};
     #[cfg(target_os = "macos")]
     use screencapturekit::cm::CMTime;
+    #[cfg(target_os = "macos")]
     use std::sync::{Arc, Mutex};
+    #[cfg(target_os = "macos")]
     use std::time::Duration;
 
     #[test]
@@ -964,6 +968,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn recording_output_state_defaults_are_idle() {
         let state = ScreenCaptureKitRecordingOutputState::default();
         assert!(!state.started);
@@ -972,6 +977,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn recording_output_start_state_can_be_marked_started() {
         let state = Arc::new(Mutex::new(ScreenCaptureKitRecordingOutputState::default()));
         {

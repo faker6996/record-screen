@@ -85,10 +85,19 @@ export function SettingsPanel({
   }
 
   function commitCustomRegion() {
-    const regionX = Number(regionXRef.current?.value ?? settings.regionX)
-    const regionY = Number(regionYRef.current?.value ?? settings.regionY)
-    const regionWidth = Number(regionWidthRef.current?.value ?? settings.regionWidth)
-    const regionHeight = Number(regionHeightRef.current?.value ?? settings.regionHeight)
+    const rawX = Number(regionXRef.current?.value ?? settings.regionX)
+    const rawY = Number(regionYRef.current?.value ?? settings.regionY)
+    const rawWidth = Number(regionWidthRef.current?.value ?? settings.regionWidth)
+    const rawHeight = Number(regionHeightRef.current?.value ?? settings.regionHeight)
+
+    const regionX = Number.isFinite(rawX) ? Math.max(0, Math.round(rawX)) : settings.regionX
+    const regionY = Number.isFinite(rawY) ? Math.max(0, Math.round(rawY)) : settings.regionY
+    const regionWidth = Number.isFinite(rawWidth)
+      ? Math.max(64, Math.round(rawWidth))
+      : settings.regionWidth
+    const regionHeight = Number.isFinite(rawHeight)
+      ? Math.max(64, Math.round(rawHeight))
+      : settings.regionHeight
 
     if (
       regionX === settings.regionX &&

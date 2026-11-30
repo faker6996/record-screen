@@ -51,6 +51,10 @@ pub fn request_permission(
             windows::request_permission(permission_name)?;
             Ok(windows::probe_permissions())
         }
+        "linux" => {
+            linux::request_permission(permission_name)?;
+            Ok(linux::probe_permissions())
+        }
         _ => Err(PermissionError::UnsupportedPlatform),
     }
 }
@@ -62,6 +66,7 @@ pub fn open_permission_settings(
     match platform {
         "macos" => macos::open_permission_settings(permission_name),
         "windows" => windows::open_permission_settings(permission_name),
+        "linux" => linux::open_permission_settings(permission_name),
         _ => Err(PermissionError::UnsupportedPlatform),
     }
 }
@@ -323,7 +328,7 @@ mod macos {
 mod linux {
     use std::{env, process::Command};
 
-    use crate::{PermissionCheck, PermissionStatus};
+    use crate::{PermissionCheck, PermissionError, PermissionStatus};
 
     pub fn probe_permissions() -> Vec<PermissionCheck> {
         vec![
@@ -337,6 +342,39 @@ mod linux {
             wayland_portal_check(),
             microphone_check(),
         ]
+    }
+
+    pub fn request_permission(_permission_name: &str) -> Result<(), PermissionError> {
+        Ok(())
+    }
+
+    pub fn open_permission_settings(permission_name: &str) -> Result<(), PermissionError> {
+        let candidates: &[(&str, &[&str])] = if permission_name.to_ascii_lowercase().contains("mic")
+        {
+            &[
+                ("pavucontrol", &[]),
+                ("gnome-control-center", &["sound"]),
+                ("xfce4-settings-manager", &[]),
+                ("systemsettings", &["kcm_pulseaudio"]),
+            ]
+        } else {
+            &[
+                ("gnome-control-center", &["privacy"]),
+                ("xfce4-settings-manager", &[]),
+                ("systemsettings", &[]),
+            ]
+        };
+
+        for (program, args) in candidates {
+            if Command::new(program).args(*args).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+
+        Err(PermissionError::OpenSettingsFailed(
+            "Could not launch a Linux desktop settings app (tried pavucontrol, gnome-control-center, xfce4-settings-manager, systemsettings)."
+                .to_string(),
+        ))
     }
 
     fn x11_display_check() -> PermissionCheck {
@@ -586,11 +624,18 @@ mod linux {
 
 #[cfg(not(target_os = "linux"))]
 mod linux {
-    use crate::PermissionCheck;
-    use crate::default_permissions;
+    use crate::{PermissionCheck, PermissionError, default_permissions};
 
     pub fn probe_permissions() -> Vec<PermissionCheck> {
         default_permissions("linux")
+    }
+
+    pub fn request_permission(_permission_name: &str) -> Result<(), PermissionError> {
+        Err(PermissionError::UnsupportedPlatform)
+    }
+
+    pub fn open_permission_settings(_permission_name: &str) -> Result<(), PermissionError> {
+        Err(PermissionError::UnsupportedPlatform)
     }
 }
 

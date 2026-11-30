@@ -169,15 +169,23 @@ pub fn reset_shortcuts(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<ShortcutBinding>, String> {
-    let shortcuts = {
+    let (previous_shortcuts, shortcuts) = {
         let mut core = state
             .core
             .lock()
             .map_err(|_| "failed to lock app state".to_string())?;
-        core.reset_shortcuts()
+        let previous = core.shortcuts();
+        let next = core.reset_shortcuts();
+        (previous, next)
     };
 
-    register_shortcuts(&app)?;
+    if let Err(error) = register_shortcuts(&app) {
+        if let Ok(mut core) = state.core.lock() {
+            core.replace_shortcuts(previous_shortcuts);
+        }
+        let _ = register_shortcuts(&app);
+        return Err(error);
+    }
     persist_shortcuts(&app)?;
     Ok(shortcuts)
 }
@@ -192,7 +200,7 @@ pub fn update_shortcut(
     let normalized_accelerator = accelerator.trim().to_string();
     let parsed_shortcut = parse_shortcut_accelerator(&normalized_accelerator)?;
 
-    let shortcuts = {
+    let (previous_shortcuts, shortcuts) = {
         let mut core = state
             .core
             .lock()
@@ -215,10 +223,17 @@ pub fn update_shortcut(
             }
         }
 
-        core.update_shortcut(action, normalized_accelerator)
+        let next = core.update_shortcut(action, normalized_accelerator);
+        (current_shortcuts, next)
     };
 
-    register_shortcuts(&app)?;
+    if let Err(error) = register_shortcuts(&app) {
+        if let Ok(mut core) = state.core.lock() {
+            core.replace_shortcuts(previous_shortcuts);
+        }
+        let _ = register_shortcuts(&app);
+        return Err(error);
+    }
     persist_shortcuts(&app)?;
     Ok(shortcuts)
 }

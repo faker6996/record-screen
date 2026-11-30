@@ -14,7 +14,12 @@ Pure `Wayland-only` sessions are not fully recordable yet, but the repo now cont
 ## What Is Implemented
 
 - native Linux recorder selection no longer depends on the old ffmpeg runtime
-- native X11/XWayland capture, audio, and encode lanes now run through GStreamer
+- native X11/XWayland capture, audio, and encode lanes now run through GStreamer with cached `gst-inspect-1.0` plugin probing
+- automatic AAC encoder resolution (`voaacenc` -> `avenc_aac` -> `fdkaacenc` -> `faac`) instead of hardcoding a single audio encoder
+- aspect-ratio preserving output scaling (`pixel-aspect-ratio=1/1`, even dimensions) and virtual-desktop bounds clamping for multi-monitor `Full desktop`, `Window`, and `Custom region` targets on X11
+- multi-monitor `Custom region` origin offset resolution across displays for both capture and on-screen region preview
+- PipeWire/`wpctl` audio discovery preserves `.monitor` loopback sources even on systems without `pactl`
+- Linux permissions support re-probing via `request_permission` and launching available desktop audio/system settings via `open_permission_settings`
 - session classification:
   - `X11`
   - `Wayland + XWayland`
@@ -75,5 +80,5 @@ If you want to continue implementation on a real Linux Wayland desktop, the rema
 - run on a real `Wayland-only` session, not `XWayland`
 - ensure `xdg-desktop-portal` and the compositor-specific portal backend are installed
 - ensure `PipeWire` is running for the user session
-- verify `gst-launch-1.0`, `pipewiresrc`, `x264enc`, and `mp4mux` are available
+- verify `gst-launch-1.0`, `pipewiresrc`, `x264enc`, `mp4mux`, and an AAC encoder (`voaacenc` or `avenc_aac`) are available
 - keep one terminal open to capture portal / PipeWire logs while testing

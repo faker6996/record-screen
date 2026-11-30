@@ -43,13 +43,23 @@ function normalizeRect(start: DragPoint, end: DragPoint): DragRect {
   return { left, top, width, height }
 }
 
+function viewportBounds(context: RegionSelectorSurfaceContext) {
+  const scaleFactor = context.scaleFactor || 1
+  const fallbackWidth = Math.max(64, Math.round(context.width / scaleFactor))
+  const fallbackHeight = Math.max(64, Math.round(context.height / scaleFactor))
+  const width = window.innerWidth > 0 ? window.innerWidth : fallbackWidth
+  const height = window.innerHeight > 0 ? window.innerHeight : fallbackHeight
+  return { width, height }
+}
+
 function clampRectToBounds(rect: DragRect, context: RegionSelectorSurfaceContext): DragRect {
-  const maxLeft = Math.max(0, context.width - 64)
-  const maxTop = Math.max(0, context.height - 64)
+  const bounds = viewportBounds(context)
+  const maxLeft = Math.max(0, bounds.width - 64)
+  const maxTop = Math.max(0, bounds.height - 64)
   const left = Math.min(Math.max(0, rect.left), maxLeft)
   const top = Math.min(Math.max(0, rect.top), maxTop)
-  const width = Math.min(Math.max(64, rect.width), context.width - left)
-  const height = Math.min(Math.max(64, rect.height), context.height - top)
+  const width = Math.min(Math.max(64, rect.width), bounds.width - left)
+  const height = Math.min(Math.max(64, rect.height), bounds.height - top)
 
   return {
     left,
@@ -164,10 +174,15 @@ function defaultRegionSelectorContext(): RegionSelectorSurfaceContext {
   }
 }
 
+const REGION_SELECTOR_CONTEXT_EVENT = 'record-screen:region-selector-context'
+
+function readRegionSelectorContext(): RegionSelectorSurfaceContext {
+  return window.__RECORD_SCREEN_SELECTOR_CONTEXT__ ?? defaultRegionSelectorContext()
+}
+
 export function RegionSelectorSurface() {
-  const context = useMemo(
-    () => window.__RECORD_SCREEN_SELECTOR_CONTEXT__ ?? defaultRegionSelectorContext(),
-    [],
+  const [context, setContext] = useState<RegionSelectorSurfaceContext>(() =>
+    readRegionSelectorContext(),
   )
   const [dragMode, setDragMode] = useState<DragMode | null>(null)
   const [selectionRect, setSelectionRect] = useState<DragRect | null>(
@@ -175,6 +190,16 @@ export function RegionSelectorSurface() {
   )
   const [isSaving, setIsSaving] = useState(false)
   const [hoverHandle, setHoverHandle] = useState<ResizeHandle | 'move' | null>(null)
+
+  useEffect(() => {
+    const sync = () => {
+      setContext(readRegionSelectorContext())
+    }
+    window.addEventListener(REGION_SELECTOR_CONTEXT_EVENT, sync)
+    return () => {
+      window.removeEventListener(REGION_SELECTOR_CONTEXT_EVENT, sync)
+    }
+  }, [])
 
   useEffect(() => {
     setSelectionRect(context.initialRegion ?? null)
@@ -238,6 +263,10 @@ export function RegionSelectorSurface() {
       await desktopClient.updateCaptureTarget('region:custom')
       await desktopClient.hideRegionSelector()
       await desktopClient.focusLauncher()
+    } catch (error) {
+      console.error('[region-selector] unable to save custom region', error)
+      await desktopClient.hideRegionSelector().catch(() => undefined)
+      await desktopClient.focusLauncher().catch(() => undefined)
     } finally {
       setIsSaving(false)
     }

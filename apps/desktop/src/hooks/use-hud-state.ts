@@ -189,20 +189,40 @@ export function useHudState() {
       await desktopClient.focusLauncher()
     },
     pauseResume: async () => {
-      const nextRecorder = await desktopClient.pauseResume()
-      if (nextRecorder) {
+      try {
+        const nextRecorder = await desktopClient.pauseResume()
+        if (nextRecorder) {
+          startTransition(() => {
+            setRecorder(nextRecorder)
+            setError(null)
+          })
+        }
+      } catch (actionError) {
         startTransition(() => {
-          setRecorder(nextRecorder)
-          setError(null)
+          setError(
+            actionError instanceof Error
+              ? actionError.message
+              : 'Unable to pause or resume recording.',
+          )
         })
       }
     },
     toggleMicrophone: async () => {
-      const nextRecorder = await desktopClient.toggleMicrophone()
-      startTransition(() => {
-        setRecorder(nextRecorder)
-        setError(null)
-      })
+      try {
+        const nextRecorder = await desktopClient.toggleMicrophone()
+        startTransition(() => {
+          setRecorder(nextRecorder)
+          setError(null)
+        })
+      } catch (actionError) {
+        startTransition(() => {
+          setError(
+            actionError instanceof Error
+              ? actionError.message
+              : 'Unable to toggle microphone.',
+          )
+        })
+      }
     },
     toggleRecording,
   }

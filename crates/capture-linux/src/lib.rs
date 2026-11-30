@@ -472,12 +472,45 @@ fn native_preferred_input_label() -> Option<String> {
     native_audio_backend::preferred_input_source_name()
 }
 
+pub fn monitor_target_bounds(capture_target_id: &str) -> Option<(i32, i32, u32, u32)> {
+    let connector = capture_target_id.strip_prefix(MONITOR_TARGET_PREFIX)?;
+    let monitor = query_monitors()
+        .ok()?
+        .into_iter()
+        .find(|item| item.connector == connector)?;
+
+    Some((monitor.x, monitor.y, monitor.width, monitor.height))
+}
+
 pub fn preview_target_bounds(
     capture_target_id: &str,
     region_x: u32,
     region_y: u32,
     region_width: u32,
     region_height: u32,
+) -> Result<(i32, i32, u32, u32), CaptureError> {
+    preview_target_bounds_with_origin(
+        capture_target_id,
+        region_x,
+        region_y,
+        region_width,
+        region_height,
+        FULL_DESKTOP_TARGET_ID,
+        0,
+        0,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn preview_target_bounds_with_origin(
+    capture_target_id: &str,
+    region_x: u32,
+    region_y: u32,
+    region_width: u32,
+    region_height: u32,
+    region_source_capture_target_id: &str,
+    region_source_origin_x: i32,
+    region_source_origin_y: i32,
 ) -> Result<(i32, i32, u32, u32), CaptureError> {
     let target = resolve_target(&RecordingOptions {
         output_path: std::env::temp_dir().join("record-screen-preview.mp4"),
@@ -492,9 +525,9 @@ pub fn preview_target_bounds(
         region_y,
         region_width,
         region_height,
-        region_source_capture_target_id: FULL_DESKTOP_TARGET_ID.to_string(),
-        region_source_origin_x: 0,
-        region_source_origin_y: 0,
+        region_source_capture_target_id: region_source_capture_target_id.to_string(),
+        region_source_origin_x,
+        region_source_origin_y,
         region_source_scale_factor_milli: 1000,
     })?;
     let (width, height) = target.video_size.unwrap_or((640, 360));
@@ -587,14 +620,28 @@ pub(crate) fn resolve_target_with_monitors(
         }
 
         if target_id == CUSTOM_REGION_TARGET_ID {
+            let (base_origin_x, base_origin_y) = options
+                .region_source_capture_target_id
+                .strip_prefix(MONITOR_TARGET_PREFIX)
+                .and_then(|connector| monitors.iter().find(|item| item.connector == connector))
+                .map(|monitor| (monitor.x, monitor.y))
+                .unwrap_or((
+                    options.region_source_origin_x,
+                    options.region_source_origin_y,
+                ));
+            let origin_x = base_origin_x + options.region_x as i32;
+            let origin_y = base_origin_y + options.region_y as i32;
+            let width = options.region_width.max(64);
+            let height = options.region_height.max(64);
+
             return Ok(ResolvedTarget {
                 label: format!(
                     "Custom region · {}, {} · {} x {}",
-                    options.region_x, options.region_y, options.region_width, options.region_height
+                    origin_x, origin_y, width, height
                 ),
-                origin_x: options.region_x as i32,
-                origin_y: options.region_y as i32,
-                video_size: Some((options.region_width.max(64), options.region_height.max(64))),
+                origin_x,
+                origin_y,
+                video_size: Some((width, height)),
             });
         }
 
@@ -1289,5 +1336,37 @@ mod tests {
             parse_hms_duration("1:02:03.500000000"),
             Some(Duration::from_secs_f64(3723.5))
         );
+    }
+
+    #[test]
+    fn resolves_custom_region_with_secondary_monitor_origin() {
+        let monitors = parse_monitors(
+            "Monitors: 2\n 0: +*HDMI-0 1920/600x1080/330+0+0  HDMI-0\n 1: +DP-1 1920/600x1080/330+1920+0  DP-1\n",
+        );
+        let options = RecordingOptions {
+            output_path: PathBuf::from("/tmp/custom-region.mp4"),
+            quality_preset: "1080p / 30 fps".to_string(),
+            mic_enabled: false,
+            system_audio_enabled: false,
+            capture_target_id: capture::CUSTOM_REGION_TARGET_ID.to_string(),
+            audio_input_id: DEFAULT_AUDIO_INPUT_ID.to_string(),
+            portal_parent_window: None,
+            portal_restore_token: None,
+            region_x: 100,
+            region_y: 50,
+            region_width: 800,
+            region_height: 600,
+            region_source_capture_target_id: "monitor:DP-1".to_string(),
+            region_source_origin_x: 1920,
+            region_source_origin_y: 0,
+            region_source_scale_factor_milli: 1000,
+        };
+
+        let target = super::resolve_target_with_monitors(&options, &monitors)
+            .expect("custom region on secondary monitor should resolve");
+
+        assert_eq!(target.origin_x, 2020);
+        assert_eq!(target.origin_y, 50);
+        assert_eq!(target.video_size, Some((800, 600)));
     }
 }

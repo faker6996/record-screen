@@ -16,6 +16,7 @@ sudo apt install \
   gstreamer1.0-tools \
   gstreamer1.0-plugins-base \
   gstreamer1.0-plugins-good \
+  gstreamer1.0-plugins-bad \
   gstreamer1.0-plugins-ugly \
   gstreamer1.0-pipewire
 ```
@@ -24,8 +25,8 @@ sudo apt install \
 
 - Debian or Ubuntu based distribution with `apt`
 - X11 desktop session, or a Wayland session with XWayland compatibility
-- `gst-launch-1.0` and the required GStreamer plugins on `PATH`
-- PulseAudio or PipeWire for microphone capture
+- `gst-launch-1.0` and the required GStreamer plugins on `PATH` (including an AAC encoder such as `voaacenc` from `gstreamer1.0-plugins-bad` or `avenc_aac` from `gstreamer1.0-libav` for audio capture)
+- PulseAudio or PipeWire (`pactl` or `wpctl`) for microphone and system-audio loopback capture
 
 ## First run
 
@@ -37,7 +38,7 @@ record-screen
 
 Before recording:
 
-- choose `Full desktop`, a specific display, or a single window in the launcher
+- choose `Full desktop`, a specific display, a single window, or `Custom region` (drag-to-select across single or multi-monitor setups) in the launcher
 - confirm the output folder is correct
 - on X11: make sure `DISPLAY` is set
 - on Wayland: the app can negotiate a native ScreenCast portal / PipeWire session, but pure Wayland recording still needs more runtime hardening before it matches the X11 lane

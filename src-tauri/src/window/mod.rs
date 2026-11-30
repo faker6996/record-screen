@@ -257,9 +257,6 @@ pub fn ensure_hud_window(app: &AppHandle) -> Result<(), String> {
     builder
         .build()
         .map_err(|error: TauriError| error.to_string())?;
-    if let Some(window) = app.get_webview_window(TARGET_PREVIEW_WINDOW_LABEL) {
-        let _ = window.set_ignore_cursor_events(true);
-    }
     Ok(())
 }
 
@@ -433,7 +430,7 @@ fn region_selector_init_script(context: &RegionSelectorContext) -> String {
         })
     });
     format!(
-        "window.__RECORD_SCREEN_SURFACE__ = 'region-selector'; window.__RECORD_SCREEN_PLATFORM__ = '{}'; window.__RECORD_SCREEN_SELECTOR_CONTEXT__ = {{ originX: {}, originY: {}, width: {}, height: {}, scaleFactor: {}, captureTargetId: {:?}, initialRegion: {} }};",
+        "window.__RECORD_SCREEN_SURFACE__ = 'region-selector'; window.__RECORD_SCREEN_PLATFORM__ = '{}'; window.__RECORD_SCREEN_SELECTOR_CONTEXT__ = {{ originX: {}, originY: {}, width: {}, height: {}, scaleFactor: {}, captureTargetId: {:?}, initialRegion: {} }}; window.dispatchEvent(new Event('record-screen:region-selector-context'));",
         crate::bootstrap::platform_name(),
         context.origin_x,
         context.origin_y,
@@ -492,7 +489,44 @@ fn region_selector_monitor_for_target(
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn current_monitor_capture_target_id(_app: &AppHandle, monitor: &tauri::Monitor) -> String {
+    capture_linux::list_capture_targets()
+        .into_iter()
+        .filter(|target| target.id.starts_with("monitor:"))
+        .find(|target| {
+            let Some((x, y, width, height)) = capture_linux::monitor_target_bounds(&target.id)
+            else {
+                return false;
+            };
+            monitor.position().x == x
+                && monitor.position().y == y
+                && monitor.size().width == width
+                && monitor.size().height == height
+        })
+        .map(|target| target.id)
+        .unwrap_or_else(|| capture::FULL_DESKTOP_TARGET_ID.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn region_selector_monitor_for_target(
+    app: &AppHandle,
+    capture_target_id: &str,
+) -> Option<tauri::Monitor> {
+    let (target_x, target_y, target_width, target_height) =
+        capture_linux::monitor_target_bounds(capture_target_id)?;
+
+    app.available_monitors().ok()?.into_iter().find(|monitor| {
+        let size = monitor.size();
+        let position = monitor.position();
+        position.x == target_x
+            && position.y == target_y
+            && size.width == target_width
+            && size.height == target_height
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn region_selector_monitor_for_target(
     _app: &AppHandle,
     _capture_target_id: &str,
@@ -500,7 +534,7 @@ fn region_selector_monitor_for_target(
     None
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn current_monitor_capture_target_id(_app: &AppHandle, _monitor: &tauri::Monitor) -> String {
     capture::FULL_DESKTOP_TARGET_ID.to_string()
 }
@@ -620,9 +654,10 @@ pub fn ensure_target_preview_window(app: &AppHandle) -> Result<(), String> {
             .map_err(|error: TauriError| error.to_string())?;
     }
 
-    builder
+    let window = builder
         .build()
         .map_err(|error: TauriError| error.to_string())?;
+    let _ = window.set_ignore_cursor_events(true);
     Ok(())
 }
 

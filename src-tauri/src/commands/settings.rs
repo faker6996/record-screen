@@ -63,6 +63,8 @@ pub fn update_launch_on_login(
     state: State<'_, AppState>,
     launch_on_login: bool,
 ) -> Result<AppSettings, String> {
+    launch_on_login::sync_launch_on_login(launch_on_login)?;
+
     let settings = {
         let mut core = state
             .core
@@ -71,7 +73,6 @@ pub fn update_launch_on_login(
         core.update_launch_on_login(launch_on_login)
     };
 
-    launch_on_login::sync_launch_on_login(launch_on_login)?;
     persist_settings(&app)?;
     Ok(settings)
 }
@@ -224,26 +225,6 @@ pub fn update_system_audio_enabled(
     emit_recorder_state(&app, &recorder);
     persist_settings(&app)?;
     emit_bootstrap_refresh_request(&app);
-
-    let preview_app = app.clone();
-    thread::spawn(move || {
-        let preview = crate::target_preview::preview_bounds_for_target_with_title(
-            &preview_app,
-            capture::CUSTOM_REGION_TARGET_ID,
-            "Custom region".to_string(),
-            crate::target_preview::PreviewStyle::RegionOutline,
-        );
-        match preview {
-            Ok(Some(bounds)) => {
-                let _ = crate::window::show_target_preview(&preview_app, bounds);
-            }
-            Ok(None) => {}
-            Err(error) => crate::runtime_log::log_runtime_error(&format!(
-                "unable to preview custom region after selection: {}",
-                error
-            )),
-        }
-    });
     Ok(settings)
 }
 

@@ -2184,7 +2184,7 @@ fn writer_error(writer: &AVAssetWriter, context: &str) -> String {
     format!("{context}: {error}")
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::{
         CompositeAudioFormatMetadata, CompositeFrameSlot, DecodedAudioSample,

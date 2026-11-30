@@ -90,15 +90,25 @@ export function useMicCheck() {
   }, [start, state.active, stop])
 
   useEffect(() => {
+    let isDisposed = false
     let unlisten: (() => void) | undefined
 
-    void desktopClient.subscribeMicCheckState((snapshot) => {
-      applySnapshot(snapshot)
-    }).then((dispose) => {
-      unlisten = dispose
-    })
+    void desktopClient
+      .subscribeMicCheckState((snapshot) => {
+        if (!isDisposed) {
+          applySnapshot(snapshot)
+        }
+      })
+      .then((dispose) => {
+        if (isDisposed) {
+          dispose()
+          return
+        }
+        unlisten = dispose
+      })
 
     return () => {
+      isDisposed = true
       unlisten?.()
       void stop()
     }

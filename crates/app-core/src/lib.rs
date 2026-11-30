@@ -327,6 +327,11 @@ impl AppCore {
         self.shortcuts.clone()
     }
 
+    pub fn replace_shortcuts(&mut self, shortcuts: Vec<ShortcutBinding>) -> Vec<ShortcutBinding> {
+        self.shortcuts = shortcuts;
+        self.shortcuts.clone()
+    }
+
     pub fn shortcuts(&self) -> Vec<ShortcutBinding> {
         self.shortcuts.clone()
     }

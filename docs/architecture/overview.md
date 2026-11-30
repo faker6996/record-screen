@@ -2,11 +2,31 @@
 
 ## Boundaries
 
-- `apps/desktop` renders the launcher, settings, and session surfaces.
-- `src-tauri` translates Tauri runtime events into app-core actions.
-- `crates/app-core` owns recorder state, shortcut presets, and bootstrap snapshots.
-- `crates/capture-*` will wrap native APIs for each operating system.
-- `crates/encoder` will own muxing and final file creation.
+```mermaid
+flowchart TD
+  UI["apps/desktop (React 19 + Vite)\nmain | hud | region-selector | target-preview"]
+  TAURI["src-tauri (Tauri v2 Shell)\nCommands | Events | Tray | Shortcuts | Diagnostics"]
+  CORE["crates/app-core\nState Machine & Snapshots"]
+  CAP["crates/capture\nTraits & Backend Registry"]
+  AUX["crates/storage | shortcuts | permissions"]
+  MAC["crates/capture-macos\nScreenCaptureKit / AVAssetWriter"]
+  WIN["crates/capture-windows\nWGC / D3D11 / Media Foundation / WASAPI"]
+  LIN["crates/capture-linux\nGStreamer X11 / Wayland Portal + PipeWire"]
+
+  UI <-->|invoke & events| TAURI
+  TAURI --> CORE
+  TAURI --> CAP
+  TAURI --> AUX
+  CAP --> MAC
+  CAP --> WIN
+  CAP --> LIN
+```
+
+- `apps/desktop` renders the launcher, HUD, region selector, and target preview surfaces.
+- `src-tauri` translates Tauri runtime events into app-core actions and orchestrates native capture controllers.
+- `crates/app-core` owns recorder state (`Idle`, `Recording`, `Paused`, `Finalizing`), shortcut presets, and bootstrap snapshots.
+- `crates/capture-*` wraps native capture, audio, and encoder APIs for each operating system.
+- `crates/audio`, `crates/encoder`, `crates/export`, and `crates/telemetry` remain reserved workspace placeholders for future cross-platform extraction.
 
 ## Runtime Flow
 
@@ -19,10 +39,12 @@
 ## Current Integrated Scope
 
 - Launcher window and state wiring
-- Separate HUD surface with lightweight state path
+- Four Tauri window surfaces (`main`, `hud`, `region-selector`, `target-preview`) covered by Tauri v2 ACL capabilities (`src-tauri/capabilities/default.json`)
+- Tauri v2 `protocol-asset` enabled for direct streaming video preview in the Recent Sessions viewer
+- Separate HUD surface with lightweight state path and resilient error handling
 - Tray menu for launcher recall and recorder actions
-- Global shortcut registration
-- Persisted shortcut remapping with runtime re-registration
+- Global shortcut registration with atomic rollback if OS shortcut re-registration fails
+- Persisted settings (`settings.json`) and shortcut remapping (`shortcuts.json`) via `crates/storage`
 - Shared recorder snapshot model
 - Shared backend-selection boundary and backend-registry policy for per-platform recorder runtimes
 - Shared audio-backend selection boundary and backend-registry policy for per-platform recorder audio runtimes
@@ -86,7 +108,8 @@
 - Real capture backends per OS:
   - macOS: direct `ScreenCaptureKit / SCRecordingOutput` on supported runtimes, with older runtimes failing explicitly instead of dropping back to an older non-native runtime
 - Windows: the recorder now routes monitor, window, custom-region, and full-desktop cases through a native-first `Windows.Graphics.Capture + Media Foundation + WASAPI` controller. Multi-monitor full-desktop capture is composed natively from multiple monitor sessions into one D3D11 texture before Media Foundation encoding. App-facing capture/audio/encoder selection on Windows now points only at the native lanes. The WGC scaffold captures surface kind (`d3d11-texture2d`, `dxgi-surface`, `direct3d-surface`), frame size, and timing metadata for smoke validation. The `Windows WASAPI` backend reports as available when endpoint probing succeeds, and the WASAPI module has a real `IMMDevice -> IAudioClient -> IAudioCaptureClient` runtime foundation plus a worker-style smoke lifecycle that does `Start/Stop`, `GetNextPacketSize`, and `GetBuffer/ReleaseBuffer` packet polling for default microphone/loopback validation. The native controller can bridge microphone or loopback packets into the same Media Foundation sink writer, it has strict-format mixing for `mic + loopback` together on the native lane, and it now crops `custom region` frames natively before writing them.
-  - Linux X11/XWayland: native `GStreamer ximagesrc + pulsesrc`, with X11 smoke tests plus a 10-minute soak report captured in `docs/linux-x11-performance-report-2026-03-18.md`
+  - Linux X11/XWayland: native `GStreamer ximagesrc + pulsesrc` with cached plugin probing, automatic AAC encoder fallback (`voaacenc`/`avenc_aac`/`fdkaacenc`/`faac`), aspect-ratio preserving output scaling (`pixel-aspect-ratio=1/1`), virtual-desktop bounds clamping, multi-monitor custom-region offsets, PipeWire `wpctl` monitor-source discovery, X11 smoke tests, plus a 10-minute soak report captured in `docs/linux-x11-performance-report-2026-03-18.md`
+- Full Rust workspace test suite (`cargo test --workspace`) compiles and passes cleanly across host platforms
 - Target preview overlay when choosing a display or custom region
 - Runtime diagnostics for active backend path and readiness
 - Local runtime crash/error logging

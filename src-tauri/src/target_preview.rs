@@ -55,12 +55,15 @@ pub fn preview_bounds_for_target_with_title(
 
     #[cfg(target_os = "linux")]
     {
-        return Ok(capture_linux::preview_target_bounds(
+        return Ok(capture_linux::preview_target_bounds_with_origin(
             capture_target_id,
             settings.region_x,
             settings.region_y,
             settings.region_width,
             settings.region_height,
+            &settings.region_source_capture_target_id,
+            settings.region_source_origin_x,
+            settings.region_source_origin_y,
         )
         .ok()
         .map(|(x, y, width, height)| PreviewPresentation {

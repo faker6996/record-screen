@@ -156,23 +156,35 @@ fn wpctl_available() -> bool {
         .unwrap_or(false)
 }
 
+fn runtime_report_from_wpctl_inputs(
+    server_name: Option<String>,
+    wpctl_inputs: &[AudioInputOption],
+) -> LinuxAudioRuntimeReport {
+    let sources = wpctl_inputs.iter().map(|input| input.id.clone()).collect();
+    let sinks = wpctl_inputs
+        .iter()
+        .filter(|input| input.kind == AudioInputKind::System)
+        .map(|input| input.id.trim_end_matches(".monitor").to_string())
+        .collect();
+
+    LinuxAudioRuntimeReport {
+        server_name,
+        sources,
+        sinks,
+    }
+}
+
 fn runtime_report() -> Option<LinuxAudioRuntimeReport> {
     let server_name = pactl_server_name().or_else(wpctl_server_name);
-    let mut sources = pactl_short_names("sources");
-    let mut sinks = pactl_short_names("sinks");
+    let sources = pactl_short_names("sources");
+    let sinks = pactl_short_names("sinks");
 
     if sources.is_empty() && sinks.is_empty() {
         let wpctl_inputs = wpctl_audio_inputs();
-        sources = wpctl_inputs
-            .iter()
-            .filter(|input| input.kind == AudioInputKind::Microphone)
-            .map(|input| input.id.clone())
-            .collect();
-        sinks = wpctl_inputs
-            .iter()
-            .filter(|input| input.kind == AudioInputKind::System)
-            .map(|input| input.id.trim_end_matches(".monitor").to_string())
-            .collect();
+        if server_name.is_none() && wpctl_inputs.is_empty() && !wpctl_available() {
+            return None;
+        }
+        return Some(runtime_report_from_wpctl_inputs(server_name, &wpctl_inputs));
     }
 
     if server_name.is_none() && sources.is_empty() && sinks.is_empty() && !wpctl_available() {
@@ -479,5 +491,35 @@ id 50, type PipeWire:Interface:Node
             ),
             AudioBackendAvailability::Available
         ));
+    }
+
+    #[test]
+    fn wpctl_runtime_report_preserves_monitor_sources() {
+        let report = super::runtime_report_from_wpctl_inputs(
+            Some("PipeWire".to_string()),
+            &[
+                capture::AudioInputOption {
+                    id: "alsa_input.pci.analog-stereo".to_string(),
+                    label: "Built-in Mic".to_string(),
+                    description: "PipeWire source".to_string(),
+                    kind: capture::AudioInputKind::Microphone,
+                },
+                capture::AudioInputOption {
+                    id: "alsa_output.pci.analog-stereo.monitor".to_string(),
+                    label: "System audio".to_string(),
+                    description: "PipeWire monitor".to_string(),
+                    kind: capture::AudioInputKind::System,
+                },
+            ],
+        );
+
+        assert_eq!(report.sources.len(), 2);
+        assert!(
+            report
+                .sources
+                .iter()
+                .any(|source| source == "alsa_output.pci.analog-stereo.monitor")
+        );
+        assert_eq!(report.sinks, vec!["alsa_output.pci.analog-stereo"]);
     }
 }

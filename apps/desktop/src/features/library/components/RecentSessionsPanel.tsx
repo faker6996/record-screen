@@ -90,7 +90,7 @@ export function RecentSessionsPanel({
     }
   }
 
-  async function openPreview(session: SessionSummary) {
+  function openPreview(session: SessionSummary) {
     const canPreview = canPreviewInApp(session.location)
     const requestId = previewRequestRef.current + 1
     previewRequestRef.current = requestId
@@ -107,36 +107,7 @@ export function RecentSessionsPanel({
     }
 
     const assetUrl = convertFileSrc(session.location)
-
-    try {
-      const response = await fetch(assetUrl)
-      if (!response.ok) {
-        throw new Error(`Preview request failed with status ${response.status}`)
-      }
-
-      const blob = await response.blob()
-      if (previewRequestRef.current != requestId) {
-        return
-      }
-
-      const objectUrl = URL.createObjectURL(blob)
-      objectUrlRef.current = objectUrl
-      setPlaybackSource(objectUrl)
-    } catch (error) {
-      if (previewRequestRef.current != requestId) {
-        return
-      }
-
-      const detail =
-        error instanceof Error ? error.message : 'The embedded webview could not load this clip.'
-      setPreviewState('error')
-      setPreviewErrorDetail(detail)
-      console.error('[recent-preview] unable to prepare playback source', {
-        assetUrl,
-        location: session.location,
-        detail,
-      })
-    }
+    setPlaybackSource(assetUrl)
   }
 
   function closePreview() {
@@ -318,7 +289,7 @@ export function RecentSessionsPanel({
                   <button
                     className="sessions-panel__row-main"
                     onClick={() => {
-                      void openPreview(session)
+                      openPreview(session)
                     }}
                     type="button"
                   >

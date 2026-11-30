@@ -4,6 +4,7 @@ import { Kbd } from '../../../components/Kbd'
 import type { ShortcutAction, ShortcutBinding } from '../../../types/desktop'
 
 interface ShortcutPanelProps {
+  platform: string
   shortcuts: ShortcutBinding[]
   onFocusLauncher: () => Promise<void>
   onReset: () => Promise<void>
@@ -13,10 +14,11 @@ interface ShortcutPanelProps {
   ) => Promise<void>
 }
 
-function renderAccelerator(accelerator: string) {
+function renderAccelerator(accelerator: string, platform: string) {
+  const primaryModifier = platform === 'macos' ? 'Cmd' : 'Ctrl'
   return accelerator
     .split('+')
-    .map((part) => part.replace('CmdOrCtrl', 'Cmd'))
+    .map((part) => part.replace('CmdOrCtrl', primaryModifier))
     .map((part) => <Kbd key={part}>{part}</Kbd>)
 }
 
@@ -68,6 +70,7 @@ function captureAccelerator(event: KeyboardEvent<HTMLInputElement>) {
 }
 
 export function ShortcutPanel({
+  platform,
   shortcuts,
   onFocusLauncher,
   onReset,
@@ -132,7 +135,7 @@ export function ShortcutPanel({
                     aria-label={shortcut.accelerator}
                     className="shortcut-panel__keys"
                   >
-                    {renderAccelerator(shortcut.accelerator)}
+                    {renderAccelerator(shortcut.accelerator, platform)}
                   </div>
                   <div className="shortcut-panel__row-actions">
                     <button

@@ -252,13 +252,22 @@ fn resolve_native_microphone_device(
     }
 
     if selected_audio_input_id == DEFAULT_AUDIO_INPUT_ID {
+        let fallback_label = resolve_audio_input_id(selected_audio_input_id, discovered_inputs)
+            .and_then(|resolved_id| {
+                discovered_inputs
+                    .iter()
+                    .find(|input| input.id == resolved_id)
+                    .map(|input| input.label.clone())
+                    .or(Some(resolved_id))
+            });
         return (
             None,
             native_inputs
                 .iter()
                 .find(|device| device.is_default)
                 .map(|device| device.name.clone())
-                .or_else(preferred_input_device_name),
+                .or_else(preferred_input_device_name)
+                .or(fallback_label),
         );
     }
 
@@ -271,22 +280,10 @@ fn resolve_native_microphone_device(
     if let Some(selected_label) = selected_label.as_ref() {
         if let Some(device) = native_inputs
             .iter()
-            .find(|device| device.name.eq_ignore_ascii_case(&selected_label))
+            .find(|device| device.name.eq_ignore_ascii_case(selected_label))
         {
             return (Some(device.id.clone()), Some(device.name.clone()));
         }
-    }
-
-    if selected_audio_input_id == DEFAULT_AUDIO_INPUT_ID {
-        return (
-            None,
-            preferred_input_device_name().or_else(|| {
-                discovered_inputs
-                    .iter()
-                    .find(|input| input.id == DEFAULT_AUDIO_INPUT_ID)
-                    .map(|input| input.label.clone())
-            }),
-        );
     }
 
     (None, selected_label)

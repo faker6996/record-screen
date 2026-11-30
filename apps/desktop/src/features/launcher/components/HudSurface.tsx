@@ -1,8 +1,5 @@
 import { LoaderCircle, Mic, MicOff, Move, Pause, Play, Square } from 'lucide-react'
-import type {
-  MouseEvent as ReactMouseEvent,
-  PointerEvent as ReactPointerEvent,
-} from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useEffect, useState } from 'react'
 import { desktopClient } from '../../../services/desktop-client'
 import type { RecorderSnapshot } from '../../../types/desktop'
@@ -109,15 +106,6 @@ export function HudSurface({
     void desktopClient.startHudDrag()
   }
 
-  function handleDragHandleMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
-    if (event.button !== 0) {
-      return
-    }
-
-    event.preventDefault()
-    void desktopClient.startHudDrag()
-  }
-
   return (
     <main className="hud">
       <section className="hud__card" onPointerDown={handleHudPointerDown}>
@@ -194,8 +182,15 @@ export function HudSurface({
             className={`button button--secondary hud__icon-button ${
               recorder.micEnabled ? 'hud__icon-button--active' : ''
             }`}
+            disabled={!isIdle}
             onClick={() => void onToggleMicrophone()}
-            title={recorder.micEnabled ? 'Mute microphone' : 'Unmute microphone'}
+            title={
+              !isIdle
+                ? 'Microphone selection is locked while recording'
+                : recorder.micEnabled
+                  ? 'Mute microphone'
+                  : 'Unmute microphone'
+            }
             type="button"
           >
             {recorder.micEnabled ? (
@@ -207,8 +202,6 @@ export function HudSurface({
           <div
             aria-label="Move HUD"
             className="button button--secondary hud__icon-button hud__drag-handle"
-            data-tauri-drag-region
-            onMouseDown={handleDragHandleMouseDown}
             role="presentation"
             title="Move HUD"
           >

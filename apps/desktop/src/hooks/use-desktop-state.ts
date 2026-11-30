@@ -414,7 +414,6 @@ export function useDesktopState() {
           setSnapshot(nextSnapshot)
           setRecorder(nextSnapshot.recorder)
           setError(null)
-          setActionError(null)
         })
       } catch {
         // Ignore snapshot refresh failures and keep the last known launcher state.
@@ -482,11 +481,19 @@ export function useDesktopState() {
     }
 
     window.addEventListener('focus', handleWindowFocus)
-    void desktopClient.subscribeBootstrapRefreshRequest(() => {
-      void refreshSnapshot()
-    }).then((dispose) => {
-      unlistenBootstrapRefresh = dispose
-    })
+    void desktopClient
+      .subscribeBootstrapRefreshRequest(() => {
+        if (!isDisposed) {
+          void refreshSnapshot()
+        }
+      })
+      .then((dispose) => {
+        if (isDisposed) {
+          dispose()
+          return
+        }
+        unlistenBootstrapRefresh = dispose
+      })
 
     return () => {
       isDisposed = true

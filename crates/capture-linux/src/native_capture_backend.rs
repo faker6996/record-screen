@@ -227,8 +227,8 @@ impl GstreamerX11Capture {
 }
 
 pub(crate) fn x11_gstreamer_support() -> X11GstreamerSupport {
-    if gst_element_available("ximagesrc")
-        && gst_element_available("mp4mux")
+    if native_encoder_backend::gst_inspect_available("ximagesrc")
+        && native_encoder_backend::gst_inspect_available("mp4mux")
         && native_encoder_backend::encoder_plan_for_quality("1080p / 30 fps").is_some()
     {
         X11GstreamerSupport::Available
@@ -500,8 +500,44 @@ pub(crate) fn build_x11_runtime_plan(
     let target = resolve_target_with_monitors(options, &monitors)?;
     let desktop_origin_x = monitors.iter().map(|monitor| monitor.x).min().unwrap_or(0);
     let desktop_origin_y = monitors.iter().map(|monitor| monitor.y).min().unwrap_or(0);
+    let desktop_max_x = monitors
+        .iter()
+        .map(|monitor| monitor.x + monitor.width as i32)
+        .max()
+        .unwrap_or(0);
+    let desktop_max_y = monitors
+        .iter()
+        .map(|monitor| monitor.y + monitor.height as i32)
+        .max()
+        .unwrap_or(0);
+    let desktop_size = if !monitors.is_empty()
+        && desktop_max_x > desktop_origin_x
+        && desktop_max_y > desktop_origin_y
+    {
+        Some((
+            (desktop_max_x - desktop_origin_x) as u32,
+            (desktop_max_y - desktop_origin_y) as u32,
+        ))
+    } else {
+        None
+    };
 
-    let (output_width, output_height, fps) = quality_settings(&options.quality_preset);
+    let (clamped_origin_x, clamped_origin_y, clamped_source_width, clamped_source_height) =
+        clamp_x11_capture_region(
+            target.origin_x - desktop_origin_x,
+            target.origin_y - desktop_origin_y,
+            target.video_size.map(|(width, _)| width),
+            target.video_size.map(|(_, height)| height),
+            desktop_size,
+        );
+
+    let (max_width, max_height, fps) = quality_settings(&options.quality_preset);
+    let (output_width, output_height) = match (clamped_source_width, clamped_source_height) {
+        (Some(source_w), Some(source_h)) => {
+            fit_output_dimensions(source_w, source_h, max_width, max_height)
+        }
+        _ => (max_width, max_height),
+    };
     let encoder_plan = native_encoder_backend::encoder_plan_for_quality(&options.quality_preset)
         .ok_or_else(|| {
             CaptureError::BackendUnavailable(
@@ -525,16 +561,64 @@ pub(crate) fn build_x11_runtime_plan(
         encoder_label: format!("gstreamer / ximagesrc · {}", encoder_plan.label),
         encoder_plan,
         display_name,
-        origin_x: target.origin_x - desktop_origin_x,
-        origin_y: target.origin_y - desktop_origin_y,
-        source_width: target.video_size.map(|(width, _)| width),
-        source_height: target.video_size.map(|(_, height)| height),
+        origin_x: clamped_origin_x,
+        origin_y: clamped_origin_y,
+        source_width: clamped_source_width,
+        source_height: clamped_source_height,
         output_width,
         output_height,
         fps,
         microphone_device,
         system_audio_device,
     })
+}
+
+fn clamp_x11_capture_region(
+    origin_x: i32,
+    origin_y: i32,
+    source_width: Option<u32>,
+    source_height: Option<u32>,
+    desktop_size: Option<(u32, u32)>,
+) -> (i32, i32, Option<u32>, Option<u32>) {
+    let (Some(width), Some(height)) = (source_width, source_height) else {
+        return (origin_x.max(0), origin_y.max(0), None, None);
+    };
+
+    let Some((desktop_width, desktop_height)) = desktop_size else {
+        return (
+            origin_x.max(0),
+            origin_y.max(0),
+            Some(width.max(64)),
+            Some(height.max(64)),
+        );
+    };
+
+    let desktop_w = desktop_width as i32;
+    let desktop_h = desktop_height as i32;
+    let x0 = origin_x.clamp(0, desktop_w.saturating_sub(2));
+    let y0 = origin_y.clamp(0, desktop_h.saturating_sub(2));
+    let x1 = (origin_x + width as i32).clamp(x0 + 2, desktop_w);
+    let y1 = (origin_y + height as i32).clamp(y0 + 2, desktop_h);
+
+    (x0, y0, Some((x1 - x0) as u32), Some((y1 - y0) as u32))
+}
+
+fn fit_output_dimensions(source_w: u32, source_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    let src_w = source_w.max(64) as f64;
+    let src_h = source_h.max(64) as f64;
+    let scale = (max_w as f64 / src_w).min(max_h as f64 / src_h).min(1.0);
+    let out_w = make_even_dimension((src_w * scale).round() as u32);
+    let out_h = make_even_dimension((src_h * scale).round() as u32);
+    (out_w, out_h)
+}
+
+fn make_even_dimension(value: u32) -> u32 {
+    let clamped = value.max(64);
+    if clamped % 2 == 0 {
+        clamped
+    } else {
+        clamped - 1
+    }
 }
 
 fn spawn_wayland_gstreamer(
@@ -673,6 +757,7 @@ pub(crate) fn build_wayland_gstreamer_args(
     ]);
 
     if options.mic_enabled {
+        let aac_encoder_args = resolve_aac_encoder_args()?;
         args.push("pulsesrc".to_string());
         args.push("do-timestamp=true".to_string());
 
@@ -688,8 +773,9 @@ pub(crate) fn build_wayland_gstreamer_args(
             "!".to_string(),
             "audioresample".to_string(),
             "!".to_string(),
-            "voaacenc".to_string(),
-            "bitrate=192000".to_string(),
+        ]);
+        args.extend(aac_encoder_args);
+        args.extend([
             "!".to_string(),
             "aacparse".to_string(),
             "!".to_string(),
@@ -745,7 +831,7 @@ pub(crate) fn build_x11_gstreamer_args(
         "videorate".to_string(),
         "!".to_string(),
         format!(
-            "video/x-raw,format=I420,width={},height={},framerate={}/1",
+            "video/x-raw,format=I420,width={},height={},framerate={}/1,pixel-aspect-ratio=1/1",
             plan.output_width, plan.output_height, plan.fps
         ),
         "!".to_string(),
@@ -762,7 +848,7 @@ pub(crate) fn build_x11_gstreamer_args(
         "mux.video_0".to_string(),
     ]);
 
-    append_x11_audio_args(&mut args, plan);
+    append_x11_audio_args(&mut args, plan)?;
 
     args.extend([
         "mp4mux".to_string(),
@@ -776,13 +862,26 @@ pub(crate) fn build_x11_gstreamer_args(
     Ok(args)
 }
 
-fn append_x11_audio_args(args: &mut Vec<String>, plan: &X11GstreamerRuntimePlan) {
+fn resolve_aac_encoder_args() -> Result<Vec<String>, CaptureError> {
+    native_encoder_backend::preferred_aac_encoder_args().ok_or_else(|| {
+        CaptureError::BackendUnavailable(
+            "No usable GStreamer AAC audio encoder (`voaacenc`, `avenc_aac`, `fdkaacenc`, or `faac`) was found. Install `gstreamer1.0-plugins-bad` or `gstreamer1.0-libav`, or disable audio capture."
+                .to_string(),
+        )
+    })
+}
+
+fn append_x11_audio_args(
+    args: &mut Vec<String>,
+    plan: &X11GstreamerRuntimePlan,
+) -> Result<(), CaptureError> {
     match (
         plan.microphone_device.as_deref(),
         plan.system_audio_device.as_deref(),
     ) {
-        (None, None) => {}
+        (None, None) => Ok(()),
         (Some(device), None) | (None, Some(device)) => {
+            let aac_encoder_args = resolve_aac_encoder_args()?;
             append_pulsesrc_branch(args, Some(device));
             args.extend([
                 "!".to_string(),
@@ -790,8 +889,9 @@ fn append_x11_audio_args(args: &mut Vec<String>, plan: &X11GstreamerRuntimePlan)
                 "!".to_string(),
                 "audioresample".to_string(),
                 "!".to_string(),
-                "voaacenc".to_string(),
-                "bitrate=192000".to_string(),
+            ]);
+            args.extend(aac_encoder_args);
+            args.extend([
                 "!".to_string(),
                 "aacparse".to_string(),
                 "!".to_string(),
@@ -799,8 +899,10 @@ fn append_x11_audio_args(args: &mut Vec<String>, plan: &X11GstreamerRuntimePlan)
                 "!".to_string(),
                 "mux.audio_0".to_string(),
             ]);
+            Ok(())
         }
         (Some(microphone), Some(system)) => {
+            let aac_encoder_args = resolve_aac_encoder_args()?;
             append_pulsesrc_branch(args, Some(microphone));
             args.extend([
                 "!".to_string(),
@@ -825,8 +927,9 @@ fn append_x11_audio_args(args: &mut Vec<String>, plan: &X11GstreamerRuntimePlan)
                 "!".to_string(),
                 "audioresample".to_string(),
                 "!".to_string(),
-                "voaacenc".to_string(),
-                "bitrate=192000".to_string(),
+            ]);
+            args.extend(aac_encoder_args);
+            args.extend([
                 "!".to_string(),
                 "aacparse".to_string(),
                 "!".to_string(),
@@ -834,6 +937,7 @@ fn append_x11_audio_args(args: &mut Vec<String>, plan: &X11GstreamerRuntimePlan)
                 "!".to_string(),
                 "mux.audio_0".to_string(),
             ]);
+            Ok(())
         }
     }
 }
@@ -846,14 +950,6 @@ fn append_pulsesrc_branch(args: &mut Vec<String>, device: Option<&str>) {
     }
     args.push("!".to_string());
     args.push("queue".to_string());
-}
-
-fn gst_element_available(element: &str) -> bool {
-    Command::new("gst-inspect-1.0")
-        .arg(element)
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -923,5 +1019,24 @@ mod tests {
         assert!(joined.contains("pulsesrc do-timestamp=true device=alsa_input.usb-Blue_Yeti"));
         assert!(joined.contains("pulsesrc do-timestamp=true device=alsa_output.pci.monitor"));
         assert!(joined.contains("audiomixer name=amix"));
+    }
+
+    #[test]
+    fn fits_output_dimensions_preserving_aspect_ratio_and_even_pixels() {
+        assert_eq!(super::fit_output_dimensions(3840, 1080, 1920, 1080), (1920, 540));
+        assert_eq!(super::fit_output_dimensions(801, 601, 1920, 1080), (800, 600));
+        assert_eq!(super::fit_output_dimensions(1920, 1080, 1280, 720), (1280, 720));
+    }
+
+    #[test]
+    fn clamps_x11_capture_region_to_virtual_desktop_bounds() {
+        let clamped = super::clamp_x11_capture_region(
+            -40,
+            20,
+            Some(400),
+            Some(1200),
+            Some((1920, 1080)),
+        );
+        assert_eq!(clamped, (0, 20, Some(360), Some(1060)));
     }
 }

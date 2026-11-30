@@ -2,7 +2,11 @@ use capture::{
     EncoderBackendAvailability, EncoderBackendDescriptor, EncoderBackendFactory,
     EncoderBackendRuntimeReport,
 };
-use std::process::Command;
+use std::{
+    collections::HashMap,
+    process::Command,
+    sync::{Mutex, OnceLock},
+};
 
 use super::{LinuxDesktopSession, current_desktop_session, wayland_portal};
 
@@ -137,12 +141,43 @@ pub fn runtime_summary() -> Option<String> {
     }
 }
 
-fn gst_inspect_available(element: &str) -> bool {
-    Command::new("gst-inspect-1.0")
+pub fn preferred_aac_encoder_args() -> Option<Vec<String>> {
+    if gst_inspect_available("voaacenc") {
+        return Some(vec!["voaacenc".to_string(), "bitrate=192000".to_string()]);
+    }
+    if gst_inspect_available("avenc_aac") {
+        return Some(vec!["avenc_aac".to_string(), "bitrate=192000".to_string()]);
+    }
+    if gst_inspect_available("fdkaacenc") {
+        return Some(vec!["fdkaacenc".to_string(), "bitrate=192000".to_string()]);
+    }
+    if gst_inspect_available("faac") {
+        return Some(vec!["faac".to_string(), "bitrate=192000".to_string()]);
+    }
+    None
+}
+
+pub(crate) fn gst_inspect_available(element: &str) -> bool {
+    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+    if let Ok(guard) = cache.lock() {
+        if let Some(&available) = guard.get(element) {
+            return available;
+        }
+    }
+
+    let available = Command::new("gst-inspect-1.0")
         .arg(element)
         .output()
         .map(|output| output.status.success())
-        .unwrap_or(false)
+        .unwrap_or(false);
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(element.to_string(), available);
+    }
+
+    available
 }
 
 pub(crate) fn availability_for(

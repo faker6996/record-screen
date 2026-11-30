@@ -127,17 +127,17 @@ function HudApp() {
   } =
     useHudState()
 
-  if (isLoading || !recorder) {
+  if (isLoading) {
     return <HudLoadingState />
   }
 
-  if (error) {
+  if (!recorder) {
     return (
       <main className="hud">
         <section className="hud__card">
           <div className="hud__elapsed hud__drag-region" data-tauri-drag-region>
             <span className="status-dot status-idle" />
-            <strong>HUD unavailable</strong>
+            <strong title={error ?? undefined}>HUD unavailable</strong>
           </div>
         </section>
       </main>
@@ -340,6 +340,7 @@ function LauncherApp() {
             onFocusLauncher={focusLauncher}
             onReset={resetShortcuts}
             onUpdateShortcut={updateShortcut}
+            platform={currentSnapshot.platform}
             shortcuts={currentSnapshot.shortcuts}
           />
         )
