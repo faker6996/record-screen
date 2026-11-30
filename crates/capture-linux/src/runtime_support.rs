@@ -7,8 +7,8 @@ use std::{
 
 use capture::CaptureError;
 
-const STARTUP_POLL_INTERVAL: Duration = Duration::from_millis(50);
-const STARTUP_POLL_ATTEMPTS: usize = 6;
+const STARTUP_POLL_INTERVAL: Duration = Duration::from_millis(40);
+const STARTUP_POLL_ATTEMPTS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LinuxCaptureProcessKind {

@@ -10,7 +10,7 @@ use std::env;
 
 use app_core::SessionSummary;
 use storage::expand_home_path;
-use tauri::State;
+use tauri::{AppHandle, Manager};
 use time::{OffsetDateTime, UtcOffset, macros::format_description};
 
 use crate::AppState;
@@ -518,32 +518,14 @@ pub fn save_recording_copy(recording_path: String) -> Result<Option<String>, Str
 }
 
 #[tauri::command]
-pub fn get_recent_recordings(state: State<'_, AppState>) -> Result<Vec<SessionSummary>, String> {
-    let (output_directory, active_output_path) = {
-        let core = state
-            .core
-            .lock()
-            .map_err(|_| "failed to lock app state".to_string())?;
-        (
-            core.settings().output_directory,
-            core.snapshot().active_output_path.map(PathBuf::from),
-        )
-    };
-
-    let excluded_paths = active_output_path.into_iter().collect::<Vec<_>>();
-    let sessions = scan_recent_recordings_with_exclusions(&output_directory, &excluded_paths);
-
-    {
-        let mut core = state
-            .core
-            .lock()
-            .map_err(|_| "failed to lock app state".to_string())?;
-        core.sync_recent_sessions(sessions.clone());
-    }
-    Ok(sessions)
+pub async fn get_recent_recordings(app: AppHandle) -> Result<Vec<SessionSummary>, String> {
+    tauri::async_runtime::spawn_blocking(move || refresh_recent_recordings(&app))
+        .await
+        .map_err(|error| format!("recent recordings task failed: {error}"))?
 }
 
-fn refresh_recent_recordings(state: &State<'_, AppState>) -> Result<Vec<SessionSummary>, String> {
+fn refresh_recent_recordings(app: &AppHandle) -> Result<Vec<SessionSummary>, String> {
+    let state = app.state::<AppState>();
     let (output_directory, active_output_path) = {
         let core = state
             .core
@@ -570,20 +552,24 @@ fn refresh_recent_recordings(state: &State<'_, AppState>) -> Result<Vec<SessionS
 }
 
 #[tauri::command]
-pub fn trash_recordings(
+pub async fn trash_recordings(
     recording_paths: Vec<String>,
-    state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<Vec<SessionSummary>, String> {
-    if recording_paths.is_empty() {
-        return refresh_recent_recordings(&state);
-    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if recording_paths.is_empty() {
+            return refresh_recent_recordings(&app);
+        }
 
-    for recording_path in recording_paths {
-        let resolved_path = expand_home_path(&recording_path);
-        move_to_trash(&resolved_path)?;
-    }
+        for recording_path in recording_paths {
+            let resolved_path = expand_home_path(&recording_path);
+            move_to_trash(&resolved_path)?;
+        }
 
-    refresh_recent_recordings(&state)
+        refresh_recent_recordings(&app)
+    })
+    .await
+    .map_err(|error| format!("trash recordings task failed: {error}"))?
 }
 
 #[cfg(target_os = "linux")]

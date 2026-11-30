@@ -93,6 +93,14 @@ pub fn focus_launcher(app: &AppHandle) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 pub fn portal_parent_window_handle(app: &AppHandle) -> Option<String> {
+    let has_wayland = std::env::var_os("WAYLAND_DISPLAY")
+        .is_some_and(|value| !value.to_string_lossy().trim().is_empty());
+    let has_x11 = std::env::var_os("DISPLAY")
+        .is_some_and(|value| !value.to_string_lossy().trim().is_empty());
+    if !has_wayland || has_x11 {
+        return None;
+    }
+
     let handle = EXPORTED_PORTAL_PARENT_WINDOW
         .get_or_init(|| export_wayland_parent_window_handle(app).ok().flatten())
         .clone();
@@ -741,7 +749,9 @@ pub fn show_target_preview(
 
 pub fn hide_target_preview(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(TARGET_PREVIEW_WINDOW_LABEL) {
-        window.hide().map_err(|error| error.to_string())?;
+        if window.is_visible().unwrap_or(false) {
+            window.hide().map_err(|error| error.to_string())?;
+        }
     }
 
     Ok(())
@@ -814,8 +824,10 @@ pub fn show_hud(app: &AppHandle) -> Result<(), String> {
 
 pub fn hide_hud(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
-        window.hide().map_err(|error| error.to_string())?;
-        runtime_log::log_runtime_info("hud hidden");
+        if window.is_visible().unwrap_or(false) {
+            window.hide().map_err(|error| error.to_string())?;
+            runtime_log::log_runtime_info("hud hidden");
+        }
     }
 
     Ok(())
@@ -838,6 +850,12 @@ pub fn sync_hud_visibility(
         RecorderStatus::Idle => hide_hud(app),
         RecorderStatus::Recording | RecorderStatus::Paused | RecorderStatus::Finalizing => {
             if show_hud_during_recording {
+                if app
+                    .get_webview_window(HUD_WINDOW_LABEL)
+                    .is_some_and(|window| window.is_visible().unwrap_or(false))
+                {
+                    return Ok(());
+                }
                 show_hud(app)
             } else {
                 hide_hud(app)

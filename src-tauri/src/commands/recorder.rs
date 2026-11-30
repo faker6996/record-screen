@@ -25,13 +25,17 @@ pub fn get_recorder_snapshot(state: State<'_, AppState>) -> Result<RecorderSnaps
 }
 
 #[tauri::command]
-pub fn toggle_recording(app: AppHandle) -> Result<RecorderSnapshot, String> {
-    crate::recording::toggle_recording(&app)
+pub async fn toggle_recording(app: AppHandle) -> Result<RecorderSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::recording::toggle_recording(&app))
+        .await
+        .map_err(|error| format!("recording toggle task failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn pause_resume(app: AppHandle) -> Result<Option<RecorderSnapshot>, String> {
-    crate::recording::pause_resume(&app)
+pub async fn pause_resume(app: AppHandle) -> Result<Option<RecorderSnapshot>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::recording::pause_resume(&app))
+        .await
+        .map_err(|error| format!("pause/resume task failed: {error}"))?
 }
 
 #[tauri::command]

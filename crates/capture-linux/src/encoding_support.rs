@@ -12,7 +12,7 @@ pub(crate) fn quality_settings(preset: &str) -> (u32, u32, u32) {
 pub(crate) fn cpu_preset_for_quality(preset: &str) -> &'static str {
     match preset {
         "4K / 60 fps" | "1440p / 60 fps" => "ultrafast",
-        "1080p / 60 fps" => "superfast",
+        "1080p / 60 fps" | "1080p / 30 fps" => "superfast",
         _ => "veryfast",
     }
 }

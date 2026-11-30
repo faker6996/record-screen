@@ -476,7 +476,17 @@ export function useDesktopState() {
         unlistenRecentSessionsRefresh = dispose
       })
 
+    let lastFocusRefreshAt = 0
     function handleWindowFocus() {
+      const status = recorderRef.current?.status
+      if (status && status !== 'idle') {
+        return
+      }
+      const now = Date.now()
+      if (now - lastFocusRefreshAt < 1500) {
+        return
+      }
+      lastFocusRefreshAt = now
       void refreshSnapshot()
     }
 

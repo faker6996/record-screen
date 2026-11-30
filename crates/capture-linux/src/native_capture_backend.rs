@@ -731,8 +731,13 @@ pub(crate) fn build_wayland_gstreamer_args(
     args.extend([
         "!".to_string(),
         "queue".to_string(),
+        "max-size-buffers=4".to_string(),
+        "max-size-bytes=0".to_string(),
+        "max-size-time=0".to_string(),
+        "leaky=downstream".to_string(),
         "!".to_string(),
         "videoconvert".to_string(),
+        "n-threads=0".to_string(),
         "!".to_string(),
         "videoscale".to_string(),
         "!".to_string(),
@@ -820,13 +825,26 @@ pub(crate) fn build_x11_gstreamer_args(
         args.push(format!("endy={end_y}"));
     }
 
+    let needs_scale = plan.source_width != Some(plan.output_width)
+        || plan.source_height != Some(plan.output_height);
+
     args.extend([
         "!".to_string(),
+        format!("video/x-raw,framerate={}/1", plan.fps),
+        "!".to_string(),
         "queue".to_string(),
+        "max-size-buffers=4".to_string(),
+        "max-size-bytes=0".to_string(),
+        "max-size-time=0".to_string(),
+        "leaky=downstream".to_string(),
         "!".to_string(),
         "videoconvert".to_string(),
-        "!".to_string(),
-        "videoscale".to_string(),
+        "n-threads=0".to_string(),
+    ]);
+    if needs_scale {
+        args.extend(["!".to_string(), "videoscale".to_string()]);
+    }
+    args.extend([
         "!".to_string(),
         "videorate".to_string(),
         "!".to_string(),
@@ -1013,12 +1031,70 @@ mod tests {
         assert!(joined.contains("display-name=:1.0"));
         assert!(joined.contains("startx=0"));
         assert!(joined.contains("endx=1919"));
+        assert!(joined.contains("video/x-raw,framerate=60/1"));
+        assert!(joined.contains("leaky=downstream"));
+        assert!(joined.contains("videoconvert n-threads=0"));
+        assert!(!joined.contains("videoscale"));
         assert!(joined.contains("video/x-raw,format=I420,width=1920,height=1080,framerate=60/1"));
         assert!(joined.contains("framerate=60/1"));
         assert!(joined.contains("x264enc speed-preset=superfast"));
         assert!(joined.contains("pulsesrc do-timestamp=true device=alsa_input.usb-Blue_Yeti"));
         assert!(joined.contains("pulsesrc do-timestamp=true device=alsa_output.pci.monitor"));
         assert!(joined.contains("audiomixer name=amix"));
+    }
+
+    #[test]
+    fn includes_videoscale_when_x11_source_differs_from_output() {
+        let options = RecordingOptions {
+            output_path: PathBuf::from("/tmp/x11-scale.mp4"),
+            quality_preset: "1080p / 30 fps".to_string(),
+            mic_enabled: false,
+            system_audio_enabled: false,
+            capture_target_id: FULL_DESKTOP_TARGET_ID.to_string(),
+            audio_input_id: "default".to_string(),
+            portal_parent_window: None,
+            portal_restore_token: None,
+            region_x: 0,
+            region_y: 0,
+            region_width: 0,
+            region_height: 0,
+            region_source_capture_target_id: FULL_DESKTOP_TARGET_ID.to_string(),
+            region_source_origin_x: 0,
+            region_source_origin_y: 0,
+            region_source_scale_factor_milli: 1000,
+        };
+
+        let plan = X11GstreamerRuntimePlan {
+            target_label: "Full desktop".to_string(),
+            encoder_label: "gstreamer / ximagesrc · x264".to_string(),
+            encoder_plan: GstreamerEncoderPlan {
+                element_name: "x264enc",
+                label: "x264".to_string(),
+                property_args: vec![
+                    "speed-preset=superfast".to_string(),
+                    "tune=zerolatency".to_string(),
+                    "bitrate=8000".to_string(),
+                    "key-int-max=30".to_string(),
+                ],
+            },
+            display_name: ":0.0".to_string(),
+            origin_x: 0,
+            origin_y: 0,
+            source_width: Some(3840),
+            source_height: Some(1080),
+            output_width: 1920,
+            output_height: 540,
+            fps: 30,
+            microphone_device: None,
+            system_audio_device: None,
+        };
+
+        let joined = build_x11_gstreamer_args(&options, &plan)
+            .expect("x11 gst args should build")
+            .join(" ");
+
+        assert!(joined.contains("videoscale"));
+        assert!(joined.contains("width=1920,height=540"));
     }
 
     #[test]
