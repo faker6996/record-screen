@@ -52,13 +52,19 @@ Without `APT_GPG_PRIVATE_KEY`, the APT publish step is designed to skip cleanly 
 
 ## End-user install flow
 
-Once the APT repository is published, users should be able to run:
+Users on Ubuntu / Debian (`amd64`) can install and keep `record-screen` updated with:
 
 ```bash
-curl -fsSL https://<owner>.github.io/<repo>/apt/record-screen-archive-keyring.asc | sudo gpg --dearmor -o /usr/share/keyrings/record-screen-archive-keyring.gpg
-echo "deb [signed-by=/usr/share/keyrings/record-screen-archive-keyring.gpg] https://<owner>.github.io/<repo>/apt stable main" | sudo tee /etc/apt/sources.list.d/record-screen.list
-sudo apt update
-sudo apt install record-screen
+KEY=/usr/share/keyrings/record-screen-archive-keyring.gpg
+URL=https://faker6996.github.io/record-screen/apt
+
+curl -fsSL "$URL/record-screen-archive-keyring.asc" \
+  | sudo gpg --dearmor --yes -o "$KEY"
+
+printf 'deb [signed-by=%s] %s stable main\n' "$KEY" "$URL" \
+  | sudo tee /etc/apt/sources.list.d/record-screen.list >/dev/null
+
+sudo apt update && sudo apt install -y record-screen
 ```
 
 ## Notes

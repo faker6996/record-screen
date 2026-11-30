@@ -63,10 +63,13 @@ You can install **Record Screen** using your OS package manager (recommended for
 ### 🐧 Linux (Ubuntu / Debian) — APT Repository (Recommended)
 
 ```bash
-curl -fsSL https://faker6996.github.io/record-screen/apt/record-screen-archive-keyring.asc \
-  | sudo gpg --dearmor --yes -o /usr/share/keyrings/record-screen-archive-keyring.gpg
+KEY=/usr/share/keyrings/record-screen-archive-keyring.gpg
+URL=https://faker6996.github.io/record-screen/apt
 
-echo "deb [signed-by=/usr/share/keyrings/record-screen-archive-keyring.gpg] https://faker6996.github.io/record-screen/apt stable main" \
+curl -fsSL "$URL/record-screen-archive-keyring.asc" \
+  | sudo gpg --dearmor --yes -o "$KEY"
+
+printf 'deb [signed-by=%s] %s stable main\n' "$KEY" "$URL" \
   | sudo tee /etc/apt/sources.list.d/record-screen.list >/dev/null
 
 sudo apt update && sudo apt install -y record-screen

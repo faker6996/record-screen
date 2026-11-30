@@ -2,7 +2,30 @@
 
 ## Install
 
-The Linux release artifact is a Debian package:
+### APT Repository (Recommended)
+
+```bash
+KEY=/usr/share/keyrings/record-screen-archive-keyring.gpg
+URL=https://faker6996.github.io/record-screen/apt
+
+curl -fsSL "$URL/record-screen-archive-keyring.asc" \
+  | sudo gpg --dearmor --yes -o "$KEY"
+
+printf 'deb [signed-by=%s] %s stable main\n' "$KEY" "$URL" \
+  | sudo tee /etc/apt/sources.list.d/record-screen.list >/dev/null
+
+sudo apt update && sudo apt install -y record-screen
+```
+
+To update later:
+
+```bash
+sudo apt update && sudo apt upgrade -y
+```
+
+### Direct `.deb` package
+
+You can also install a downloaded Debian package directly:
 
 ```bash
 sudo apt install ./record-screen_<version>_amd64.deb
@@ -33,7 +56,7 @@ sudo apt install \
 Launch the app from the application menu or from the shell:
 
 ```bash
-record-screen
+record-screen-desktop
 ```
 
 Before recording:
