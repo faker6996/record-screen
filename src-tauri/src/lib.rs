@@ -7,6 +7,7 @@ mod device_discovery;
 mod diagnostics;
 mod launch_on_login;
 mod mic_check;
+mod preview_server;
 mod recording;
 mod runtime_log;
 mod target_preview;
@@ -319,6 +320,7 @@ pub fn run() {
             commands::bootstrap::reset_shortcuts,
             commands::bootstrap::update_shortcut,
             commands::library::get_recent_recordings,
+            commands::library::get_recording_preview_url,
             commands::library::open_recording,
             commands::library::reveal_recording_in_folder,
             commands::library::save_recording_copy,

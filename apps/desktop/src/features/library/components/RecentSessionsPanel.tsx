@@ -1,4 +1,3 @@
-import { convertFileSrc } from '@tauri-apps/api/core'
 import {
   AlertCircle,
   CheckSquare,
@@ -12,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { desktopClient } from '../../../services/desktop-client'
 import type { SessionSummary } from '../../../types/desktop'
 
 interface RecentSessionsPanelProps {
@@ -52,20 +52,10 @@ export function RecentSessionsPanel({
   const [isDeleting, setIsDeleting] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteDialog | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const objectUrlRef = useRef<string | null>(null)
   const previewRequestRef = useRef(0)
 
   const selectedSession =
     sessions.find((session) => session.id === selectedSessionId) ?? null
-
-  useEffect(() => {
-    return () => {
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current)
-        objectUrlRef.current = null
-      }
-    }
-  }, [])
 
   useEffect(() => {
     setSelectedSessionIds((current) =>
@@ -74,7 +64,6 @@ export function RecentSessionsPanel({
 
     if (selectedSessionId && !sessions.some((session) => session.id === selectedSessionId)) {
       previewRequestRef.current += 1
-      revokePlaybackSource()
       setSelectedSessionId(null)
       setPlaybackSource(null)
       setPreviewState('idle')
@@ -83,19 +72,11 @@ export function RecentSessionsPanel({
     }
   }, [selectedSessionId, sessions])
 
-  function revokePlaybackSource() {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current)
-      objectUrlRef.current = null
-    }
-  }
-
-  function openPreview(session: SessionSummary) {
+  async function openPreview(session: SessionSummary) {
     const canPreview = canPreviewInApp(session.location)
     const requestId = previewRequestRef.current + 1
     previewRequestRef.current = requestId
 
-    revokePlaybackSource()
     setSelectedSessionId(session.id)
     setPlaybackSource(null)
     setIsPlaying(false)
@@ -106,13 +87,33 @@ export function RecentSessionsPanel({
       return
     }
 
-    const assetUrl = convertFileSrc(session.location)
-    setPlaybackSource(assetUrl)
+    try {
+      const previewUrl = await desktopClient.getRecordingPreviewUrl(session.location)
+      if (previewRequestRef.current !== requestId) {
+        return
+      }
+      if (!previewUrl) {
+        setPreviewState('idle')
+        return
+      }
+      setPlaybackSource(previewUrl)
+    } catch (error) {
+      if (previewRequestRef.current !== requestId) {
+        return
+      }
+      const detail =
+        error instanceof Error ? error.message : 'Unable to prepare embedded playback.'
+      setPreviewState('error')
+      setPreviewErrorDetail(detail)
+      console.error('[recent-preview] unable to prepare preview url', {
+        location: session.location,
+        detail,
+      })
+    }
   }
 
   function closePreview() {
     previewRequestRef.current += 1
-    revokePlaybackSource()
     setSelectedSessionId(null)
     setPlaybackSource(null)
     setPreviewState('idle')
@@ -289,7 +290,7 @@ export function RecentSessionsPanel({
                   <button
                     className="sessions-panel__row-main"
                     onClick={() => {
-                      openPreview(session)
+                      void openPreview(session)
                     }}
                     type="button"
                   >
@@ -441,14 +442,22 @@ export function RecentSessionsPanel({
                 </div>
               ) : (
                 <div className="sessions-panel__viewer-empty">
-                  <Play aria-hidden="true" size={26} strokeWidth={1.9} />
+                  {previewState === 'error' ? (
+                    <AlertCircle aria-hidden="true" size={26} strokeWidth={1.9} />
+                  ) : (
+                    <Play aria-hidden="true" size={26} strokeWidth={1.9} />
+                  )}
                   <strong>
-                    {previewState === 'loading' ? 'Preparing preview' : 'Preview unavailable here'}
+                    {previewState === 'loading'
+                      ? 'Preparing preview'
+                      : previewState === 'error'
+                        ? 'Preview failed'
+                        : 'Preview unavailable here'}
                   </strong>
                   <p className="subtle-copy">
                     {previewState === 'loading'
                       ? 'Loading the clip into the embedded player.'
-                      : 'Open the clip externally or open its folder.'}
+                      : previewErrorDetail ?? 'Open the clip externally or open its folder.'}
                   </p>
                 </div>
               )}

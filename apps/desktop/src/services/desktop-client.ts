@@ -539,6 +539,8 @@ async function command<T>(
       case 'reveal_recording_in_folder':
       case 'open_permission_settings':
         return undefined as T
+      case 'get_recording_preview_url':
+        return '' as T
       case 'save_recording_copy':
         return `~/Downloads/${String(args?.recordingPath ?? '').split(/[\\/]/).filter(Boolean).at(-1) ?? 'recording.mp4'}` as T
       case 'trash_recordings': {
@@ -748,6 +750,9 @@ export const desktopClient = {
   },
   getRecentRecordings() {
     return command<SessionSummary[]>('get_recent_recordings')
+  },
+  getRecordingPreviewUrl(recordingPath: string) {
+    return command<string>('get_recording_preview_url', { recordingPath })
   },
   requestPermission(permissionName: string) {
     return command<PermissionCheck[]>('request_permission', { permissionName })

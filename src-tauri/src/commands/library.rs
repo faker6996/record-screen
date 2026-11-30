@@ -494,6 +494,12 @@ fn format_size(bytes: u64) -> String {
 }
 
 #[tauri::command]
+pub fn get_recording_preview_url(recording_path: String) -> Result<String, String> {
+    let resolved = expand_home_path(&recording_path);
+    crate::preview_server::register_preview_file(&resolved)
+}
+
+#[tauri::command]
 pub fn open_recording(recording_path: String) -> Result<(), String> {
     let resolved_path = expand_home_path(&recording_path);
     open_path(&resolved_path)
