@@ -1,7 +1,7 @@
 # Báo Cáo Đọc Hiểu Dự Án Record Screen
 
 Ngày cập nhật: 2026-11-30  
-Phiên bản mã nguồn: `v0.1.35`
+Phiên bản mã nguồn: `v0.1.36`
 
 ## 1. Tổng quan
 
