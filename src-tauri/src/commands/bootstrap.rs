@@ -1,7 +1,7 @@
 use app_core::BootstrapSnapshot;
 use capture::{AudioInputOption, CaptureTargetOption, FULL_DESKTOP_TARGET_ID};
 use shortcuts::{ShortcutAction, ShortcutBinding};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::{
     AppState, audio_inputs, bootstrap, capture_targets, diagnostics, parse_shortcut_accelerator,
@@ -142,26 +142,35 @@ mod tests {
 }
 
 #[tauri::command]
-pub fn get_runtime_diagnostics() -> Result<app_core::RuntimeDiagnostics, String> {
-    Ok(diagnostics::current_runtime_diagnostics())
+pub async fn get_runtime_diagnostics() -> Result<app_core::RuntimeDiagnostics, String> {
+    tauri::async_runtime::spawn_blocking(diagnostics::current_runtime_diagnostics)
+        .await
+        .map_err(|error| format!("runtime diagnostics task failed: {error}"))
 }
 
 #[tauri::command]
-pub fn get_capture_targets(state: State<'_, AppState>) -> Result<Vec<CaptureTargetOption>, String> {
-    let settings = {
-        let core = state
-            .core
-            .lock()
-            .map_err(|_| "failed to lock app state".to_string())?;
-        core.settings()
-    };
+pub async fn get_capture_targets(app: AppHandle) -> Result<Vec<CaptureTargetOption>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let settings = {
+            let core = state
+                .core
+                .lock()
+                .map_err(|_| "failed to lock app state".to_string())?;
+            core.settings()
+        };
 
-    Ok(capture_targets::refreshed_capture_targets(&settings))
+        Ok(capture_targets::refreshed_capture_targets(&settings))
+    })
+    .await
+    .map_err(|error| format!("capture target refresh task failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn get_audio_inputs() -> Result<Vec<AudioInputOption>, String> {
-    Ok(audio_inputs::refreshed_audio_inputs())
+pub async fn get_audio_inputs() -> Result<Vec<AudioInputOption>, String> {
+    tauri::async_runtime::spawn_blocking(audio_inputs::refreshed_audio_inputs)
+        .await
+        .map_err(|error| format!("audio input refresh task failed: {error}"))
 }
 
 #[tauri::command]

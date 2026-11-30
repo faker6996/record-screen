@@ -4,8 +4,11 @@ use capture::{
 };
 use std::{
     collections::HashMap,
-    process::Command,
+    env,
+    process::{Command, Stdio},
     sync::{Mutex, OnceLock},
+    thread,
+    time::{Duration, Instant},
 };
 
 use super::{LinuxDesktopSession, current_desktop_session, wayland_portal};
@@ -14,17 +17,22 @@ pub struct GstreamerLinuxEncoderBackend;
 
 static GSTREAMER_LINUX_ENCODER_BACKEND: GstreamerLinuxEncoderBackend = GstreamerLinuxEncoderBackend;
 
+const GPU_ENCODER_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct GstreamerEncoderSupport {
     nvh264enc: bool,
-    x264enc: bool,
+    vulkanh264enc: bool,
     vaapih264enc: bool,
+    x264enc: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GstreamerEncoderPlan {
     pub element_name: &'static str,
     pub label: String,
+    pub input_format: &'static str,
+    pub pre_encoder_elements: Vec<String>,
     pub property_args: Vec<String>,
 }
 
@@ -70,24 +78,12 @@ fn encoder_plan_for_quality_with_support(
     let bitrate = crate::gst_bitrate_for_quality(preset).to_string();
     let gop_size = crate::quality_settings(preset).2.to_string();
 
-    // Prefer the most stable Linux short-recording path first.
-    if support.x264enc {
-        return Some(GstreamerEncoderPlan {
-            element_name: "x264enc",
-            label: "x264".to_string(),
-            property_args: vec![
-                format!("speed-preset={}", crate::cpu_preset_for_quality(preset)),
-                "tune=zerolatency".to_string(),
-                format!("bitrate={bitrate}"),
-                format!("key-int-max={gop_size}"),
-            ],
-        });
-    }
-
     if support.nvh264enc {
         return Some(GstreamerEncoderPlan {
             element_name: "nvh264enc",
             label: "NVENC H.264".to_string(),
+            input_format: "NV12",
+            pre_encoder_elements: Vec::new(),
             property_args: vec![
                 "preset=low-latency-hq".to_string(),
                 "rc-mode=cbr".to_string(),
@@ -97,10 +93,26 @@ fn encoder_plan_for_quality_with_support(
         });
     }
 
+    if support.vulkanh264enc {
+        return Some(GstreamerEncoderPlan {
+            element_name: "vulkanh264enc",
+            label: "Vulkan GPU H.264".to_string(),
+            input_format: "NV12",
+            pre_encoder_elements: vec!["vulkanupload".to_string()],
+            property_args: vec![
+                "rate-control=vbr".to_string(),
+                format!("bitrate={bitrate}"),
+                format!("idr-period={gop_size}"),
+            ],
+        });
+    }
+
     if support.vaapih264enc {
         return Some(GstreamerEncoderPlan {
             element_name: "vaapih264enc",
             label: "VAAPI H.264".to_string(),
+            input_format: "NV12",
+            pre_encoder_elements: Vec::new(),
             property_args: vec![
                 format!("bitrate={bitrate}"),
                 format!("keyframe-period={gop_size}"),
@@ -108,15 +120,124 @@ fn encoder_plan_for_quality_with_support(
         });
     }
 
+    if support.x264enc {
+        return Some(GstreamerEncoderPlan {
+            element_name: "x264enc",
+            label: "x264".to_string(),
+            input_format: "I420",
+            pre_encoder_elements: Vec::new(),
+            property_args: vec![
+                format!("speed-preset={}", crate::cpu_preset_for_quality(preset)),
+                "tune=zerolatency".to_string(),
+                format!("bitrate={bitrate}"),
+                format!("key-int-max={gop_size}"),
+            ],
+        });
+    }
+
     None
 }
 
+fn force_cpu_encoder_enabled() -> bool {
+    env::var("RECORD_SCREEN_FORCE_CPU_ENCODER")
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
+}
+
 fn probe_encoder_support() -> GstreamerEncoderSupport {
-    GstreamerEncoderSupport {
-        nvh264enc: gst_inspect_available("nvh264enc"),
-        x264enc: gst_inspect_available("x264enc"),
-        vaapih264enc: gst_inspect_available("vaapih264enc"),
+    let x264enc = gst_inspect_available("x264enc");
+    if force_cpu_encoder_enabled() {
+        return GstreamerEncoderSupport {
+            nvh264enc: false,
+            vulkanh264enc: false,
+            vaapih264enc: false,
+            x264enc,
+        };
     }
+
+    let nvh264enc = gst_inspect_available("nvh264enc")
+        && gst_gpu_encoder_runtime_verified("nvh264enc", &["nvh264enc"]);
+    let vulkanh264enc = !nvh264enc
+        && gst_inspect_available("vulkanh264enc")
+        && gst_inspect_available("vulkanupload")
+        && gst_gpu_encoder_runtime_verified(
+            "vulkanh264enc",
+            &[
+                "vulkanupload",
+                "!",
+                "vulkanh264enc",
+                "rate-control=vbr",
+                "bitrate=2000",
+                "idr-period=30",
+            ],
+        );
+    let vaapih264enc = !nvh264enc
+        && !vulkanh264enc
+        && gst_inspect_available("vaapih264enc")
+        && gst_gpu_encoder_runtime_verified("vaapih264enc", &["vaapih264enc"]);
+
+    GstreamerEncoderSupport {
+        nvh264enc,
+        vulkanh264enc,
+        vaapih264enc,
+        x264enc,
+    }
+}
+
+fn gst_gpu_encoder_runtime_verified(cache_key: &str, encoder_chain: &[&str]) -> bool {
+    static VERIFIED_CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    let cache = VERIFIED_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+    if let Ok(guard) = cache.lock() {
+        if let Some(&verified) = guard.get(cache_key) {
+            return verified;
+        }
+    }
+
+    let mut args = vec![
+        "videotestsrc",
+        "num-buffers=1",
+        "!",
+        "video/x-raw,format=NV12,width=128,height=128,framerate=30/1",
+        "!",
+    ];
+    args.extend_from_slice(encoder_chain);
+    args.extend(["!", "fakesink"]);
+
+    let verified = Command::new("gst-launch-1.0")
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|mut child| {
+            let started_at = Instant::now();
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => return status.success(),
+                    Ok(None) => {
+                        if started_at.elapsed() >= GPU_ENCODER_PROBE_TIMEOUT {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            return false;
+                        }
+                        thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(_) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return false;
+                    }
+                }
+            }
+        })
+        .unwrap_or(false);
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(cache_key.to_string(), verified);
+    }
+
+    verified
 }
 
 pub fn runtime_summary() -> Option<String> {
@@ -240,7 +361,10 @@ mod tests {
             label.is_none()
                 || matches!(
                     label.as_deref(),
-                    Some("VAAPI H.264") | Some("NVENC H.264") | Some("x264")
+                    Some("VAAPI H.264")
+                        | Some("Vulkan GPU H.264")
+                        | Some("NVENC H.264")
+                        | Some("x264")
                 )
         );
     }
@@ -265,24 +389,45 @@ mod tests {
             plan.is_none()
                 || matches!(
                     plan.as_ref().map(|plan| plan.label.as_str()),
-                    Some("NVENC H.264") | Some("x264") | Some("VAAPI H.264")
+                    Some("NVENC H.264")
+                        | Some("Vulkan GPU H.264")
+                        | Some("x264")
+                        | Some("VAAPI H.264")
                 )
         );
     }
 
     #[test]
-    fn prefers_x264_when_x264_and_nvenc_are_both_available() {
-        let plan = encoder_plan_for_quality_with_support(
+    fn prefers_gpu_vulkan_encoder_when_verified_and_falls_back_to_x264() {
+        let vulkan_plan = encoder_plan_for_quality_with_support(
             "1080p / 30 fps",
             GstreamerEncoderSupport {
-                nvh264enc: true,
-                x264enc: true,
+                nvh264enc: false,
+                vulkanh264enc: true,
                 vaapih264enc: false,
+                x264enc: true,
             },
         )
-        .expect("expected a preferred encoder plan");
+        .expect("expected Vulkan GPU encoder plan");
 
-        assert_eq!(plan.element_name, "x264enc");
-        assert_eq!(plan.label, "x264");
+        assert_eq!(vulkan_plan.element_name, "vulkanh264enc");
+        assert_eq!(vulkan_plan.label, "Vulkan GPU H.264");
+        assert_eq!(vulkan_plan.input_format, "NV12");
+        assert_eq!(vulkan_plan.pre_encoder_elements, vec!["vulkanupload"]);
+
+        let cpu_plan = encoder_plan_for_quality_with_support(
+            "1080p / 30 fps",
+            GstreamerEncoderSupport {
+                nvh264enc: false,
+                vulkanh264enc: false,
+                vaapih264enc: false,
+                x264enc: true,
+            },
+        )
+        .expect("expected CPU x264 fallback plan");
+
+        assert_eq!(cpu_plan.element_name, "x264enc");
+        assert_eq!(cpu_plan.input_format, "I420");
+        assert!(cpu_plan.pre_encoder_elements.is_empty());
     }
 }

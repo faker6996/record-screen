@@ -744,9 +744,14 @@ pub(crate) fn build_wayland_gstreamer_args(
         "videorate".to_string(),
         "!".to_string(),
         format!(
-            "video/x-raw,format=I420,width={},height={},framerate={}/1",
-            plan.width, plan.height, plan.fps
+            "video/x-raw,format={},width={},height={},framerate={}/1",
+            plan.encoder_plan.input_format, plan.width, plan.height, plan.fps
         ),
+    ]);
+    for element in &plan.encoder_plan.pre_encoder_elements {
+        args.extend(["!".to_string(), element.clone()]);
+    }
+    args.extend([
         "!".to_string(),
         plan.encoder_plan.element_name.to_string(),
     ]);
@@ -849,9 +854,14 @@ pub(crate) fn build_x11_gstreamer_args(
         "videorate".to_string(),
         "!".to_string(),
         format!(
-            "video/x-raw,format=I420,width={},height={},framerate={}/1,pixel-aspect-ratio=1/1",
-            plan.output_width, plan.output_height, plan.fps
+            "video/x-raw,format={},width={},height={},framerate={}/1,pixel-aspect-ratio=1/1",
+            plan.encoder_plan.input_format, plan.output_width, plan.output_height, plan.fps
         ),
+    ]);
+    for element in &plan.encoder_plan.pre_encoder_elements {
+        args.extend(["!".to_string(), element.clone()]);
+    }
+    args.extend([
         "!".to_string(),
         plan.encoder_plan.element_name.to_string(),
     ]);
@@ -1004,6 +1014,8 @@ mod tests {
             encoder_plan: GstreamerEncoderPlan {
                 element_name: "x264enc",
                 label: "x264".to_string(),
+                input_format: "I420",
+                pre_encoder_elements: Vec::new(),
                 property_args: vec![
                     "speed-preset=superfast".to_string(),
                     "tune=zerolatency".to_string(),
@@ -1068,13 +1080,14 @@ mod tests {
             target_label: "Full desktop".to_string(),
             encoder_label: "gstreamer / ximagesrc · x264".to_string(),
             encoder_plan: GstreamerEncoderPlan {
-                element_name: "x264enc",
-                label: "x264".to_string(),
+                element_name: "vulkanh264enc",
+                label: "Vulkan GPU H.264".to_string(),
+                input_format: "NV12",
+                pre_encoder_elements: vec!["vulkanupload".to_string()],
                 property_args: vec![
-                    "speed-preset=superfast".to_string(),
-                    "tune=zerolatency".to_string(),
+                    "rate-control=vbr".to_string(),
                     "bitrate=8000".to_string(),
-                    "key-int-max=30".to_string(),
+                    "idr-period=30".to_string(),
                 ],
             },
             display_name: ":0.0".to_string(),
@@ -1094,7 +1107,8 @@ mod tests {
             .join(" ");
 
         assert!(joined.contains("videoscale"));
-        assert!(joined.contains("width=1920,height=540"));
+        assert!(joined.contains("format=NV12,width=1920,height=540"));
+        assert!(joined.contains("! vulkanupload ! vulkanh264enc rate-control=vbr"));
     }
 
     #[test]

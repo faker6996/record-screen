@@ -473,7 +473,6 @@
   background: var(--color-menu-bg);
   border-color: var(--color-menu-border);
   box-shadow: var(--color-menu-shadow);
-  backdrop-filter: blur(18px);
 }
 
 .recorder-panel__target-combobox .combobox__option:hover,

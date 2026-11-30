@@ -7,7 +7,7 @@ use std::{
 use std::thread;
 use storage::{AppSettings, expand_home_path};
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::{
     AppState, audio_inputs, emit_bootstrap_refresh_request, emit_recorder_state, launch_on_login,
@@ -324,36 +324,38 @@ pub fn update_custom_region(
 }
 
 #[tauri::command]
-pub fn pick_output_directory(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<Option<AppSettings>, String> {
-    let current_directory = {
-        let core = state
-            .core
-            .lock()
-            .map_err(|_| "failed to lock app state".to_string())?;
-        core.settings().output_directory
-    };
+pub async fn pick_output_directory(app: AppHandle) -> Result<Option<AppSettings>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let current_directory = {
+            let core = state
+                .core
+                .lock()
+                .map_err(|_| "failed to lock app state".to_string())?;
+            core.settings().output_directory
+        };
 
-    let Some(chosen_directory) = open_directory_picker(&current_directory)? else {
-        return Ok(None);
-    };
+        let Some(chosen_directory) = open_directory_picker(&current_directory)? else {
+            return Ok(None);
+        };
 
-    let normalized_directory = normalize_output_directory(&chosen_directory);
-    let (settings, recorder) = {
-        let mut core = state
-            .core
-            .lock()
-            .map_err(|_| "failed to lock app state".to_string())?;
-        let settings = core.update_output_directory(normalized_directory);
-        let recorder = core.snapshot();
-        (settings, recorder)
-    };
+        let normalized_directory = normalize_output_directory(&chosen_directory);
+        let (settings, recorder) = {
+            let mut core = state
+                .core
+                .lock()
+                .map_err(|_| "failed to lock app state".to_string())?;
+            let settings = core.update_output_directory(normalized_directory);
+            let recorder = core.snapshot();
+            (settings, recorder)
+        };
 
-    emit_recorder_state(&app, &recorder);
-    persist_settings(&app)?;
-    Ok(Some(settings))
+        emit_recorder_state(&app, &recorder);
+        persist_settings(&app)?;
+        Ok(Some(settings))
+    })
+    .await
+    .map_err(|error| format!("output directory picker task failed: {error}"))?
 }
 
 fn normalize_output_directory(directory: &Path) -> String {

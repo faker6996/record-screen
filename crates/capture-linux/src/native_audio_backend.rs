@@ -40,46 +40,51 @@ impl AudioBackendFactory for PipewireLinuxAudioBackend {
     }
 
     fn runtime_report(&self) -> AudioBackendRuntimeReport {
+        let report = runtime_report();
+        let preferred_input = report.as_ref().and_then(preferred_input_from_report);
+        let preferred_monitor = report.as_ref().and_then(preferred_monitor_from_report);
+        let summary = report.as_ref().map(|item| {
+            format!(
+                "{} Linux native audio discovery can feed both the Wayland portal path and the X11 GStreamer path, though system-audio mixing still depends on the active runtime.",
+                format_runtime_summary(item, preferred_input.as_deref(), preferred_monitor.as_deref())
+            )
+        });
+
         AudioBackendRuntimeReport {
-            summary: runtime_summary().map(|summary| {
-                format!(
-                    "{summary} Linux native audio discovery can feed both the Wayland portal path and the X11 GStreamer path, though system-audio mixing still depends on the active runtime."
-                )
-            }),
-            preferred_input_id: preferred_input_source_name(),
-            preferred_input_label: preferred_input_source_name(),
-            preferred_system_id: preferred_monitor_source_name(),
-            preferred_system_label: preferred_monitor_source_name(),
+            summary,
+            preferred_input_id: preferred_input.clone(),
+            preferred_input_label: preferred_input,
+            preferred_system_id: preferred_monitor.clone(),
+            preferred_system_label: preferred_monitor,
         }
     }
 }
 
-pub fn preferred_input_source_name() -> Option<String> {
-    runtime_report().and_then(|report| {
-        report
-            .sources
-            .iter()
-            .find(|source| !source.ends_with(".monitor"))
-            .or_else(|| report.sources.first())
-            .cloned()
-    })
+fn preferred_input_from_report(report: &LinuxAudioRuntimeReport) -> Option<String> {
+    report
+        .sources
+        .iter()
+        .find(|source| !source.ends_with(".monitor"))
+        .or_else(|| report.sources.first())
+        .cloned()
 }
 
-pub fn preferred_monitor_source_name() -> Option<String> {
-    runtime_report().and_then(|report| {
-        report
-            .sources
-            .iter()
-            .find(|source| source.ends_with(".monitor"))
-            .cloned()
-    })
+fn preferred_monitor_from_report(report: &LinuxAudioRuntimeReport) -> Option<String> {
+    report
+        .sources
+        .iter()
+        .find(|source| source.ends_with(".monitor"))
+        .cloned()
 }
 
-pub fn runtime_summary() -> Option<String> {
-    let report = runtime_report()?;
+fn format_runtime_summary(
+    report: &LinuxAudioRuntimeReport,
+    preferred_input: Option<&str>,
+    preferred_monitor: Option<&str>,
+) -> String {
     let mut parts = Vec::new();
 
-    if let Some(server_name) = report.server_name {
+    if let Some(server_name) = &report.server_name {
         parts.push(format!("Linux audio server reports `{server_name}`"));
     }
     parts.push(format!(
@@ -89,14 +94,31 @@ pub fn runtime_summary() -> Option<String> {
         report.sinks.len(),
         if report.sinks.len() == 1 { "" } else { "s" }
     ));
-    if let Some(input) = preferred_input_source_name() {
+    if let Some(input) = preferred_input {
         parts.push(format!("preferred input source `{input}`"));
     }
-    if let Some(monitor) = preferred_monitor_source_name() {
+    if let Some(monitor) = preferred_monitor {
         parts.push(format!("preferred monitor source `{monitor}`"));
     }
 
-    Some(parts.join(", "))
+    parts.join(", ")
+}
+
+pub fn preferred_input_source_name() -> Option<String> {
+    runtime_report()
+        .as_ref()
+        .and_then(preferred_input_from_report)
+}
+
+pub fn runtime_summary() -> Option<String> {
+    let report = runtime_report()?;
+    let preferred_input = preferred_input_from_report(&report);
+    let preferred_monitor = preferred_monitor_from_report(&report);
+    Some(format_runtime_summary(
+        &report,
+        preferred_input.as_deref(),
+        preferred_monitor.as_deref(),
+    ))
 }
 
 pub fn pipewire_runtime_summary() -> Option<String> {

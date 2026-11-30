@@ -400,6 +400,20 @@
   }
 }
 
+body[data-platform='linux'] .sessions-panel__viewer-backdrop,
+body[data-platform='linux'] .sessions-panel__confirm-backdrop,
+body[data-platform='linux'] .sessions-panel__video-overlay {
+  backdrop-filter: none;
+}
+
+body[data-platform='linux'] .sessions-panel__viewer-backdrop {
+  background: color-mix(in srgb, var(--color-bg-base) 80%, transparent);
+}
+
+body[data-platform='linux'] .sessions-panel__confirm-backdrop {
+  background: color-mix(in srgb, var(--color-bg-base) 74%, transparent);
+}
+
 @media (max-width: 720px) {
   .sessions-panel__shell {
     padding: 8px 0 0;

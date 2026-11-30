@@ -1141,6 +1141,8 @@ mod tests {
             encoder_plan: native_encoder_backend::GstreamerEncoderPlan {
                 element_name: "x264enc",
                 label: "x264".to_string(),
+                input_format: "I420",
+                pre_encoder_elements: Vec::new(),
                 property_args: vec![
                     "speed-preset=veryfast".to_string(),
                     "tune=zerolatency".to_string(),
@@ -1197,6 +1199,8 @@ mod tests {
             encoder_plan: native_encoder_backend::GstreamerEncoderPlan {
                 element_name: "x264enc",
                 label: "x264".to_string(),
+                input_format: "I420",
+                pre_encoder_elements: Vec::new(),
                 property_args: vec![
                     "speed-preset=superfast".to_string(),
                     "tune=zerolatency".to_string(),

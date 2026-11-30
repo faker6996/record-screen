@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use app_core::{RecorderSnapshot, RecorderStatus};
 use tauri::{
@@ -20,6 +20,7 @@ const MENU_HIDE_HUD: &str = "hide-hud";
 const MENU_QUIT: &str = "quit";
 
 static TRAY_MENU_ITEMS: OnceLock<TrayMenuItems> = OnceLock::new();
+static LAST_TRAY_PRESENTATION: OnceLock<Mutex<Option<TrayMenuPresentation>>> = OnceLock::new();
 
 #[derive(Clone)]
 struct TrayMenuItems {
@@ -111,6 +112,13 @@ pub fn sync_recorder_state(_app: &AppHandle, snapshot: &RecorderSnapshot) -> Res
     };
 
     let presentation = tray_menu_presentation(snapshot);
+    let cache = LAST_TRAY_PRESENTATION.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if guard.as_ref() == Some(&presentation) {
+            return Ok(());
+        }
+    }
+
     menu_items
         .toggle_recording
         .set_text(&presentation.toggle_recording_label)
@@ -127,6 +135,10 @@ pub fn sync_recorder_state(_app: &AppHandle, snapshot: &RecorderSnapshot) -> Res
         .pause_resume
         .set_enabled(presentation.pause_resume_enabled)
         .map_err(|error| error.to_string())?;
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(presentation);
+    }
 
     Ok(())
 }

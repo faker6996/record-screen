@@ -500,21 +500,33 @@ pub fn get_recording_preview_url(recording_path: String) -> Result<String, Strin
 }
 
 #[tauri::command]
-pub fn open_recording(recording_path: String) -> Result<(), String> {
-    let resolved_path = expand_home_path(&recording_path);
-    open_path(&resolved_path)
+pub async fn open_recording(recording_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let resolved_path = expand_home_path(&recording_path);
+        open_path(&resolved_path)
+    })
+    .await
+    .map_err(|error| format!("open recording task failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn reveal_recording_in_folder(recording_path: String) -> Result<(), String> {
-    let resolved_path = expand_home_path(&recording_path);
-    reveal_path(&resolved_path)
+pub async fn reveal_recording_in_folder(recording_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let resolved_path = expand_home_path(&recording_path);
+        reveal_path(&resolved_path)
+    })
+    .await
+    .map_err(|error| format!("reveal recording task failed: {error}"))?
 }
 
 #[tauri::command]
-pub fn save_recording_copy(recording_path: String) -> Result<Option<String>, String> {
-    let resolved_path = expand_home_path(&recording_path);
-    export_copy(&resolved_path)
+pub async fn save_recording_copy(recording_path: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let resolved_path = expand_home_path(&recording_path);
+        export_copy(&resolved_path)
+    })
+    .await
+    .map_err(|error| format!("save recording copy task failed: {error}"))?
 }
 
 #[tauri::command]

@@ -166,3 +166,8 @@
     transform: translateY(0) scale(1);
   }
 }
+
+body[data-platform='linux'] .combobox__list {
+  backdrop-filter: none;
+  background: var(--color-menu-bg);
+}
