@@ -27,5 +27,7 @@ apps/desktop/.vite/
 apps/desktop/node_modules/.tmp/
 apps/desktop/**/*.tsbuildinfo
 apps/desktop/coverage/
+apps/desktop/test-results/
+apps/desktop/playwright-report/
 
 src-tauri/gen/
