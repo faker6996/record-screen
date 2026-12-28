@@ -1,0 +1,94 @@
+﻿
+Windows 10.0.26100.0, screen 1024x768
+System Properties[#32770] 311,319,731,511 ; C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent[CASCADIA_HOSTING_WINDOW_CLASS] -32000,-32000,-31840,-31972 ; Program Manager[Progman] 0,0,1024,768
+
+== Control: the released version
+released version opened 1 console window(s): Terminal
+
+== First start
+PASS installs C:\Users\runneradmin\AppData\Local\Record Screen\record-screen-desktop.exe
+PASS launcher opens 
+PASS no console window 
+Record Screen[Tauri Window] 0,0,1044,788 ; com.tranvanbach.recordscreen-siw[com.tranvanbach.recordscreen-sic] 0,0,16,16 ; System Properties[#32770] 311,319,731,511 ; C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent[CASCADIA_HOSTING_WINDOW_CLASS] -32000,-32000,-31840,-31972 ; Program Manager[Progman] 0,0,1024,768
+FAIL dialog answered with Enter 
+PASS starts at login "C:\Users\runneradmin\AppData\Local\Record Screen\record-screen-desktop.exe" --background
+
+== Background start, as at login
+PASS no console window 
+PASS no app window 
+PASS running 
+
+== Screenshot with Ctrl+Shift+2
+PASS overlay opens 389 ms
+PASS overlay covers the screen 0,0,1024,768
+PASS overlay has the focus Record Screen Screenshot
+PASS closes after copying 
+PASS image on the clipboard 400x300
+PASS pixels match the screen 0 of 475 differ
+PASS one Esc closes 
+
+== Save, with a Vietnamese folder name
+FAIL Ctrl+S saves 
+PASS save dialog opens 
+PASS save dialog has the focus Save screenshot as
+FAIL Save as writes to that folder 
+PASS editor closes 
+PASS no console window 
+
+== Recording, microphone setting True (this machine has no sound devices)
+FAIL video written 
+PASS no console window 
+
+== Recording, microphone setting False (this machine has no sound devices)
+FAIL video written 
+PASS no console window 
+
+== Opening it again
+PASS launcher opens, one instance 
+
+== Uninstall
+PASS app removed 
+FAIL login entry removed "C:\Users\runneradmin\AppData\Local\Record Screen\record-screen-desktop.exe" --background
+
+== App log
+[1798465790] INFO: Record Screen 0.1.42 launched
+[1798465790] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798465803] INFO: Record Screen 0.1.42 launched
+[1798465803] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798465810] INFO: screenshot overlays created | windows=1 | capture_ms=25 | total_ms=26
+[1798465813] INFO: screenshot copied | size=400x300
+[1798465816] INFO: screenshot overlays created | windows=1 | capture_ms=29 | total_ms=29
+[1798465820] INFO: Record Screen 0.1.42 launched
+[1798465821] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798465826] INFO: screenshot overlays created | windows=1 | capture_ms=28 | total_ms=29
+[1798465829] INFO: screenshot saved | output=C:\Users\runneradmin\Pictures/Record Screen\screenshot-1798465829.png
+[1798465831] INFO: screenshot overlays created | windows=1 | capture_ms=35 | total_ms=35
+[1798465837] INFO: screenshot saved | output=C:\Users\runneradmin\Documents\screenshot-1798465833.png
+[1798465843] INFO: Record Screen 0.1.42 launched
+[1798465843] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798465850] INFO: recording startup requested | target_id=full-desktop | audio_input_id=default | output=C:\Users\runneradmin\Movies/Record Screen\recording-1798465850.mp4 | quality=1080p / 30 fps | mic_enabled=true | system_audio_enabled=false | capture_start_plan=skipped | capture_execution_plan=skipped | audio_start_plan=skipped | encoder_output_plan=skipped
+[1798465850] INFO: hud show requested | repositioned=true
+[1798465850] INFO: hud shown | repositioned=true
+[1798465850] INFO: recording started | target=Full desktop | output=C:\Users\runneradmin\Movies/Record Screen\recording-1798465850.mp4 | encoder=Windows Media Foundation H.264 | capture_backend=Windows Graphics Capture | audio_backend=Windows WASAPI | encoder_backend=Windows Media Foundation | can_pause=false | pause_note=Windows native capture does not support pause/resume yet. | capture_note=Cap
+[1798465851] ERROR: recording backend is unavailable: Windows WASAPI microphone worker could not start: Element not found.
+[1798465851] INFO: hud hidden
+[1798465857] INFO: recording startup requested | target_id=full-desktop | audio_input_id=default | output=C:\Users\runneradmin\Movies/Record Screen\recording-1798465857.mp4 | quality=1080p / 30 fps | mic_enabled=true | system_audio_enabled=false | capture_start_plan=skipped | capture_execution_plan=skipped | audio_start_plan=skipped | encoder_output_plan=skipped
+[1798465857] INFO: hud show requested | repositioned=true
+[1798465857] INFO: hud shown | repositioned=true
+[1798465857] INFO: recording started | target=Full desktop | output=C:\Users\runneradmin\Movies/Record Screen\recording-1798465857.mp4 | encoder=Windows Media Foundation H.264 | capture_backend=Windows Graphics Capture | audio_backend=Windows WASAPI | encoder_backend=Windows Media Foundation | can_pause=false | pause_note=Windows native capture does not support pause/resume yet. | capture_note=Cap
+[1798465858] ERROR: recording backend is unavailable: Windows WASAPI microphone worker could not start: Element not found.
+[1798465858] INFO: hud hidden
+[1798465866] INFO: Record Screen 0.1.42 launched
+[1798465867] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798465873] INFO: recording startup requested | target_id=full-desktop | audio_input_id=default | output=C:\Users\runneradmin\Movies/Record Screen\recording-1798465873.mp4 | quality=1080p / 30 fps | mic_enabled=true | system_audio_enabled=false | capture_start_plan=skipped | capture_execution_plan=skipped | audio_start_plan=skipped | encoder_output_plan=skipped
+[1798465873] INFO: hud show requested | repositioned=true
+[1798465873] INFO: hud shown | repositioned=true
+[1798465873] INFO: recording started | target=Full desktop | output=C:\Users\runneradmin\Movies/Record Screen\recording-1798465873.mp4 | encoder=Windows Media Foundation H.264 | capture_backend=Windows Graphics Capture | audio_backend=Windows WASAPI | encoder_backend=Windows Media Foundation | can_pause=false | pause_note=Windows native capture does not support pause/resume yet. | capture_note=Cap
+[1798465874] ERROR: recording backend is unavailable: Windows WASAPI microphone worker could not start: Element not found.
+[1798465874] INFO: hud hidden
+[1798465880] INFO: recording startup requested | target_id=full-desktop | audio_input_id=default | output=C:\Users\runneradmin\Movies/Record Screen\recording-1798465880.mp4 | quality=1080p / 30 fps | mic_enabled=true | system_audio_enabled=false | capture_start_plan=skipped | capture_execution_plan=skipped | audio_start_plan=skipped | encoder_output_plan=skipped
+[1798465880] INFO: hud show requested | repositioned=true
+[1798465881] INFO: hud shown | repositioned=true
+[1798465881] INFO: recording started | target=Full desktop | output=C:\Users\runneradmin\Movies/Record Screen\recording-1798465880.mp4 | encoder=Windows Media Foundation H.264 | capture_backend=Windows Graphics Capture | audio_backend=Windows WASAPI | encoder_backend=Windows Media Foundation | can_pause=false | pause_note=Windows native capture does not support pause/resume yet. | capture_note=Cap
+[1798465882] ERROR: recording backend is unavailable: Windows WASAPI microphone worker could not start: Element not found.
+[1798465882] INFO: hud hidden
