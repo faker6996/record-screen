@@ -34,6 +34,7 @@ pub(crate) struct PrintKeyStatus {
     pub command: String,
 }
 
+#[cfg(target_os = "linux")]
 fn is_our_command(command: &str) -> bool {
     command.contains(EXECUTABLE_NAME) && command.contains(screenshot::CLI_FLAG)
 }

@@ -95,15 +95,10 @@ fn open_path(path: &Path) -> Result<(), String> {
 
     #[cfg(target_os = "windows")]
     {
-        let mut command = Command::new("powershell");
-        command.args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Start-Process -FilePath '{}'",
-                path.display().to_string().replace('\'', "''"),
-            ),
-        ]);
+        let command = capture_windows::powershell(&format!(
+            "Start-Process -FilePath '{}'",
+            path.display().to_string().replace('\'', "''"),
+        ));
         return run_command(command, "open recording");
     }
 
@@ -271,14 +266,9 @@ pub(crate) fn pick_save_destination(
             dialog.windows_filter,
         );
 
-        let output = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                &format!(
-                    "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; {script}"
-                ),
-            ])
+        let output = capture_windows::powershell(&format!(
+            "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; {script}"
+        ))
             .output()
             .map_err(|error| format!("failed to open export dialog: {error}"))?;
 
@@ -360,8 +350,7 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
              [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)",
             path.display().to_string().replace('\'', "''"),
         );
-        let mut command = Command::new("powershell");
-        command.args(["-NoProfile", "-Command", &script]);
+        let command = capture_windows::powershell(&script);
         return run_command(command, "move recording to Recycle Bin");
     }
 

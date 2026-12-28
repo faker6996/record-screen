@@ -1,3 +1,6 @@
+// Without this, Windows opens a console next to the app, and closing it ends the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 #[cfg(target_os = "linux")]
 fn configure_linux_webkit_environment() {
     use std::{env, path::Path};

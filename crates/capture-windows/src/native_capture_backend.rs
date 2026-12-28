@@ -2426,8 +2426,7 @@ fn parse_json_command<T>(script: &str) -> Result<Vec<T>, CaptureError>
 where
     T: for<'de> Deserialize<'de>,
 {
-    let output = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", script])
+    let output = crate::powershell(script)
         .output()
         .map_err(|error| CaptureError::BackendUnavailable(error.to_string()))?;
 
