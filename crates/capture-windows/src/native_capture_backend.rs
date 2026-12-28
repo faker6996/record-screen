@@ -896,6 +896,16 @@ fn build_runtime_foundation_objects(
 }
 
 #[cfg(target_os = "windows")]
+fn trace(step: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("rec-trace.txt");
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let now = SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let _ = writeln!(file, "{} {step}", now.as_millis());
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn run_native_recording_thread(
     mut options: RecordingOptions,
     started_at: SystemTime,
@@ -904,6 +914,7 @@ fn run_native_recording_thread(
 ) -> Result<RecordingArtifact, CaptureError> {
     // The microphone is on by default, which must not stop a PC without one from recording. One
     // that is there but fails still reports its error, so that nobody loses their voice unnoticed.
+    trace("thread");
     options.mic_enabled = options.mic_enabled && super::native_audio_backend::has_microphone();
 
     if let Some(monitors) = desktop_composite_monitors(&options)? {
@@ -916,6 +927,7 @@ fn run_native_recording_thread(
         );
     }
 
+    trace("mic known");
     let capture_target = capture_item_target(&options)?;
     let foundation = build_runtime_foundation_objects(&capture_target)?;
     let item_size = foundation.capture_item.Size().map_err(map_windows_error)?;
@@ -924,7 +936,13 @@ fn run_native_recording_thread(
         item_size.Width.max(1) as u32,
         item_size.Height.max(1) as u32,
     );
-    let available_audio_inputs = crate::list_audio_inputs();
+    trace("capture ready");
+    let available_audio_inputs = if options.mic_enabled || std::env::var_os("RS_LEAN").is_none() {
+        crate::list_audio_inputs()
+    } else {
+        Vec::new()
+    };
+    trace("audio listed");
     let mut microphone_worker = if options.mic_enabled {
         match super::native_audio_backend::start_microphone_worker_for_input(
             &options.audio_input_id,
@@ -982,6 +1000,7 @@ fn run_native_recording_thread(
             return Err(error);
         }
     };
+    trace("writer ready");
     let mut first_sample_time_100ns = None;
     let mut microphone_queue = VecDeque::new();
     let mut loopback_queue = VecDeque::new();
@@ -1009,6 +1028,9 @@ fn run_native_recording_thread(
                     );
                     let _ = frame.Close();
                     frame_result?;
+                    if !video_samples_written {
+                        trace("first frame");
+                    }
                     video_samples_written = true;
                 }
 
@@ -1028,6 +1050,7 @@ fn run_native_recording_thread(
 
             Ok(())
         });
+    trace("stop seen");
 
     flush_pending_audio_packets(
         &options,
@@ -1059,9 +1082,12 @@ fn run_native_recording_thread(
         selected_audio_foundation.as_ref(),
         audio_samples_written,
     )?;
+    trace("audio done");
     shutdown_runtime_foundation(foundation);
+    trace("capture closed");
     let finalize_result =
         super::native_encoder_backend::finalize_sink_writer_recording(writer_foundation);
+    trace("finalized");
 
     if let Err(error) = recording_result {
         let _ = microphone_stop_result;

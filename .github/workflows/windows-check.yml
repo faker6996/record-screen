@@ -11,17 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    strategy:
-      matrix:
-        version: [fixed, before]
     steps:
       - uses: actions/checkout@v5
-      - if: matrix.version == 'before'
-        shell: bash
-        run: |
-          sed -i '/keep_com_running/d; /target_os = "windows")\]$/d' src-tauri/src/main.rs
-          ! grep -q keep_com src-tauri/src/main.rs
-          cat src-tauri/src/main.rs
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -32,7 +23,7 @@ jobs:
       - run: npm run build -- --bundles nsis --ci --no-sign
       - uses: actions/upload-artifact@v6
         with:
-          name: setup-${{ matrix.version }}
+          name: setup
           path: target/release/bundle/nsis/*.exe
 
   try:
@@ -42,12 +33,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [fixed-1, fixed-2, fixed-3, before-1, before-2]
+        run: [fixed-1, fixed-2, fixed-3, before-1, before-2, before-3, lean-1, lean-2, lean-3]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with:
-          name: setup-${{ startsWith(matrix.run, 'fixed') && 'fixed' || 'before' }}
+          name: setup
           path: setup
       - name: Try the installed app
         shell: powershell
@@ -55,7 +46,9 @@ jobs:
         run: |
           $ProgressPreference = "SilentlyContinue"
           $setup = (Get-ChildItem setup/*.exe | Select-Object -First 1).FullName
-          ./scripts/windows-check.ps1 -Setup $setup -Out windows-check-results/${{ matrix.run }} -Repeat 20
+          if ("${{ matrix.run }}" -like "before*") { $env:RS_BEFORE = "1" }
+          if ("${{ matrix.run }}" -like "lean*") { $env:RS_LEAN = "1" }
+          ./scripts/record-stress.ps1 -Setup $setup -Out windows-check-results/${{ matrix.run }} -Repeat 24
       # The results go onto this branch because artifacts need a login to download.
       - name: Commit the results
         if: always()
@@ -65,4 +58,4 @@ jobs:
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -f windows-check-results/${{ matrix.run }}
           git commit -m "test: results of ${{ matrix.run }}"
-          for i in 1 2 3 4 5 6; do git pull --rebase origin windows-check && git push origin HEAD:windows-check && break; sleep $((RANDOM % 8 + 2)); done
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do git pull --rebase origin windows-check && git push origin HEAD:windows-check && break; sleep $((RANDOM % 8 + 2)); done
