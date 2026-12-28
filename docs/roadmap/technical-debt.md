@@ -30,6 +30,8 @@ Ghi nhận ngày 2026-12-28, cập nhật sau đợt tối ưu hiệu suất cù
 
 | Vấn đề | Căn cứ | Hướng xử lý |
 | --- | --- | --- |
+| Chưa chọn được vùng qua nhiều màn hình trên Windows, macOS và Wayland | `desktop_span::is_supported` chỉ trả về `true` trên X11 | Windows: thử một cửa sổ phủ màn hình ảo. macOS: mỗi màn hình là một Space riêng, cần cách khác |
+| Khung chọn vùng quay che đen màn hình khi tắt compositor (X11) | Cửa sổ trong suốt cần compositor; phần chụp ảnh không bị vì vẽ trên ảnh đã chụp | Vẽ khung chọn trên ảnh chụp sẵn như phần chụp ảnh |
 | Danh sách cửa sổ khó phân biệt khi trùng tên | Danh sách chỉ có tiêu đề; ô Window tự chọn mục đầu tiên | Thêm tên ứng dụng, ưu tiên cửa sổ dùng gần nhất |
 
 ## Chưa kiểm chứng trên máy thật

@@ -38,6 +38,8 @@ struct RegionSelectorContext {
     scale_factor: f64,
     capture_target_id: String,
     initial_region: Option<RegionSelectorInitialRegion>,
+    /// See `DesktopSpan::displays_from`; empty when the selector covers a single monitor.
+    displays: serde_json::Value,
 }
 
 struct RegionSelectorInitialRegion {
@@ -77,6 +79,27 @@ fn force_linux_hud_window_size(window: &tauri::WebviewWindow) -> Result<(), Stri
             }
         })
         .map_err(|error| error.to_string())
+}
+
+/// Makes the next fullscreen request cover every monitor instead of the current one.
+#[cfg(target_os = "linux")]
+pub(crate) fn use_fullscreen_on_all_monitors(window: &tauri::WebviewWindow) -> Result<(), String> {
+    use gtk::prelude::WidgetExt;
+
+    let window_for_main_thread = window.clone();
+    let (done, is_done) = std::sync::mpsc::sync_channel(1);
+    window
+        .run_on_main_thread(move || {
+            if let Ok(gtk_window) = window_for_main_thread.gtk_window() {
+                gtk_window.realize();
+                if let Some(gdk_window) = gtk_window.window() {
+                    gdk_window.set_fullscreen_mode(gtk::gdk::FullscreenMode::AllMonitors);
+                }
+            }
+            let _ = done.send(());
+        })
+        .map_err(|error| error.to_string())?;
+    is_done.recv().map_err(|error| error.to_string())
 }
 
 pub fn focus_launcher(app: &AppHandle) -> Result<(), String> {
@@ -325,11 +348,71 @@ fn region_display_target_id(target_id: &str) -> String {
     }
 }
 
+/// A selector across all monitors. The region is then stored relative to the whole desktop.
+#[cfg(target_os = "linux")]
+fn spanning_region_selector_context(
+    app: &AppHandle,
+    main_window: &tauri::WebviewWindow,
+    settings: &storage::AppSettings,
+) -> Option<RegionSelectorContext> {
+    let span = crate::desktop_span::of(&crate::desktop_span::monitor_areas(app).ok()?)?;
+    let bounds = span.bounds;
+    let scale_factor = bounds.scale_factor.max(1.0);
+    let initial_region = (settings.capture_target_id == capture::CUSTOM_REGION_TARGET_ID)
+        .then(|| {
+            capture_linux::preview_target_bounds_with_origin(
+                &settings.capture_target_id,
+                settings.region_x,
+                settings.region_y,
+                settings.region_width,
+                settings.region_height,
+                &settings.region_source_capture_target_id,
+                settings.region_source_origin_x,
+                settings.region_source_origin_y,
+            )
+            .ok()
+        })
+        .flatten()
+        .map(|(x, y, width, height)| RegionSelectorInitialRegion {
+            left: f64::from(x - bounds.x) / scale_factor,
+            top: f64::from(y - bounds.y) / scale_factor,
+            width: f64::from(width) / scale_factor,
+            height: f64::from(height) / scale_factor,
+        })
+        .filter(|region| {
+            region.left >= 0.0
+                && region.top >= 0.0
+                && region.left + region.width <= f64::from(bounds.width) / scale_factor
+                && region.top + region.height <= f64::from(bounds.height) / scale_factor
+        });
+    let launcher = main_window.outer_position().unwrap_or_default();
+    let launcher_size = main_window.outer_size().unwrap_or_default();
+    let displays = span.displays_from(
+        f64::from(launcher.x) + f64::from(launcher_size.width) / 2.0,
+        f64::from(launcher.y) + f64::from(launcher_size.height) / 2.0,
+    );
+
+    Some(RegionSelectorContext {
+        origin_x: bounds.x,
+        origin_y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+        scale_factor: bounds.scale_factor,
+        capture_target_id: capture::FULL_DESKTOP_TARGET_ID.to_string(),
+        initial_region,
+        displays,
+    })
+}
+
 fn region_selector_context(app: &AppHandle) -> Result<RegionSelectorContext, String> {
     let main_window = app
         .get_webview_window(MAIN_WINDOW_LABEL)
         .ok_or_else(|| "main window is not available".to_string())?;
     let settings = with_core(app, |core| core.settings())?;
+    #[cfg(target_os = "linux")]
+    if let Some(context) = spanning_region_selector_context(app, &main_window, &settings) {
+        return Ok(context);
+    }
     let preferred_target_id =
         region_display_target_id(if settings.capture_target_id == capture::CUSTOM_REGION_TARGET_ID {
             &settings.region_source_capture_target_id
@@ -387,6 +470,7 @@ fn region_selector_context(app: &AppHandle) -> Result<RegionSelectorContext, Str
             scale_factor,
             capture_target_id,
             initial_region,
+            displays: serde_json::json!([]),
         });
     }
 
@@ -433,6 +517,7 @@ fn region_selector_context(app: &AppHandle) -> Result<RegionSelectorContext, Str
         scale_factor: monitor.scale_factor(),
         capture_target_id,
         initial_region,
+        displays: serde_json::json!([]),
     })
 }
 
@@ -446,7 +531,7 @@ fn region_selector_init_script(context: &RegionSelectorContext) -> String {
         })
     });
     format!(
-        "window.__RECORD_SCREEN_SURFACE__ = 'region-selector'; window.__RECORD_SCREEN_PLATFORM__ = '{}'; window.__RECORD_SCREEN_SELECTOR_CONTEXT__ = {{ originX: {}, originY: {}, width: {}, height: {}, scaleFactor: {}, captureTargetId: {:?}, initialRegion: {} }}; window.dispatchEvent(new Event('record-screen:region-selector-context'));",
+        "window.__RECORD_SCREEN_SURFACE__ = 'region-selector'; window.__RECORD_SCREEN_PLATFORM__ = '{}'; window.__RECORD_SCREEN_SELECTOR_CONTEXT__ = {{ originX: {}, originY: {}, width: {}, height: {}, scaleFactor: {}, captureTargetId: {:?}, initialRegion: {}, displays: {} }}; window.dispatchEvent(new Event('record-screen:region-selector-context'));",
         crate::bootstrap::platform_name(),
         context.origin_x,
         context.origin_y,
@@ -454,7 +539,8 @@ fn region_selector_init_script(context: &RegionSelectorContext) -> String {
         context.height,
         context.scale_factor,
         context.capture_target_id,
-        initial_region.unwrap_or(serde_json::Value::Null)
+        initial_region.unwrap_or(serde_json::Value::Null),
+        context.displays,
     )
 }
 
@@ -596,9 +682,7 @@ pub fn show_region_selector(app: &AppHandle) -> Result<(), String> {
         if window.is_minimized().map_err(|error| error.to_string())? {
             window.unminimize().map_err(|error| error.to_string())?;
         }
-        window.show().map_err(|error| error.to_string())?;
-        window.set_focus().map_err(|error| error.to_string())?;
-        return Ok(());
+        return present_region_selector(&window, &context);
     }
 
     let mut builder = WebviewWindowBuilder::new(
@@ -637,10 +721,34 @@ pub fn show_region_selector(app: &AppHandle) -> Result<(), String> {
                 context.origin_y,
             )))
             .map_err(|error| error.to_string())?;
-        window.show().map_err(|error| error.to_string())?;
-        window.set_focus().map_err(|error| error.to_string())?;
+        present_region_selector(&window, &context)?;
     }
     Ok(())
+}
+
+fn present_region_selector(
+    window: &tauri::WebviewWindow,
+    context: &RegionSelectorContext,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let spans_monitors = context
+        .displays
+        .as_array()
+        .is_some_and(|displays| !displays.is_empty());
+    #[cfg(target_os = "linux")]
+    if spans_monitors {
+        use_fullscreen_on_all_monitors(window)?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = context;
+
+    window.show().map_err(|error| error.to_string())?;
+    // Window managers move an ordinary window that is larger than its monitor.
+    #[cfg(target_os = "linux")]
+    window
+        .set_fullscreen(spans_monitors)
+        .map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())
 }
 
 pub fn hide_region_selector(app: &AppHandle) -> Result<(), String> {

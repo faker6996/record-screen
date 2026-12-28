@@ -1,5 +1,6 @@
-//! Screenshot sessions: freeze every monitor, show one annotation overlay per monitor, then copy
-//! or save the image the overlay exports.
+//! Screenshot sessions: freeze the desktop, show an annotation overlay on it, then copy or save the
+//! image the overlay exports. One overlay covers all monitors where that is possible, see
+//! [`desktop_span`]; otherwise every monitor gets its own.
 
 use std::{
     collections::HashMap,
@@ -20,6 +21,7 @@ use tauri::{
 
 use crate::{
     commands::library,
+    desktop_span::{self, DesktopSpan},
     emit_runtime_error, runtime_log,
     window::{self, surface_initialization_script},
     with_core,
@@ -60,6 +62,7 @@ struct Session {
     /// One entry per overlay; `None` until its monitor has been captured.
     frames: HashMap<String, Option<Arc<Frame>>>,
     focus_label: Option<String>,
+    spans_monitors: bool,
     has_visible_overlay: bool,
     restore_launcher: bool,
 }
@@ -80,6 +83,7 @@ impl ScreenshotState {
             id,
             frames: HashMap::new(),
             focus_label: None,
+            spans_monitors: false,
             has_visible_overlay: false,
             restore_launcher,
         });
@@ -181,29 +185,25 @@ pub(crate) fn start(app: &AppHandle, trigger: Trigger) {
 fn open_overlays(app: &AppHandle, id: u64) -> Result<(), ScreenshotError> {
     let started_at = Instant::now();
     let capture_error = |error: tauri::Error| ScreenshotError::Capture(error.to_string());
-    let areas = distinct_areas(app.available_monitors().map_err(capture_error)?.iter().map(
-        |monitor| MonitorArea {
-            x: monitor.position().x,
-            y: monitor.position().y,
-            width: monitor.size().width,
-            height: monitor.size().height,
-            scale_factor: monitor.scale_factor(),
-        },
-    ));
+    let monitors = desktop_span::monitor_areas(app).map_err(capture_error)?;
+    let span = desktop_span::of(&monitors);
+    let areas = match &span {
+        Some(span) => vec![span.bounds],
+        None => monitors,
+    };
     if areas.is_empty() {
         return Err(ScreenshotError::Capture("no monitor is available".into()));
     }
-    let focus_index = app
-        .cursor_position()
-        .ok()
-        .and_then(|cursor| area_index_at(&areas, cursor.x, cursor.y))
-        .unwrap_or(0);
+    let cursor = app.cursor_position().unwrap_or_default();
+    let focus_index = desktop_span::area_index_at(&areas, cursor.x, cursor.y).unwrap_or(0);
+    let script = overlay_script(span.as_ref(), cursor.x, cursor.y);
 
     let labels: Vec<String> = (0..areas.len())
         .map(|index| format!("{WINDOW_LABEL_PREFIX}{id}-{index}"))
         .collect();
     state(app).update(id, |session| {
         session.focus_label = labels.get(focus_index).cloned();
+        session.spans_monitors = span.is_some();
         session.frames = labels.iter().map(|label| (label.clone(), None)).collect();
     })?;
 
@@ -217,7 +217,7 @@ fn open_overlays(app: &AppHandle, id: u64) -> Result<(), ScreenshotError> {
         let built = labels
             .iter()
             .zip(&areas)
-            .try_for_each(|(label, area)| build_overlay(app, label, area));
+            .try_for_each(|(label, area)| build_overlay(app, label, area, &script));
         let (frames, captured_ms) = capture.join().unwrap_or_else(|_| {
             let error = ScreenshotError::Capture("the capture thread panicked".into());
             (Err(error), 0)
@@ -233,41 +233,35 @@ fn open_overlays(app: &AppHandle, id: u64) -> Result<(), ScreenshotError> {
         }
     })?;
     runtime_log::log_runtime_info(&format!(
-        "screenshot overlays created | monitors={} | capture_ms={captured_ms} | total_ms={}",
+        "screenshot overlays created | windows={} | capture_ms={captured_ms} | total_ms={}",
         areas.len(),
         started_at.elapsed().as_millis(),
     ));
     Ok(())
 }
 
-/// Mirrored monitors report the same bounds and need only one overlay.
-fn distinct_areas(areas: impl Iterator<Item = MonitorArea>) -> Vec<MonitorArea> {
-    let mut distinct: Vec<MonitorArea> = Vec::new();
-    for area in areas.filter(|area| area.width > 0 && area.height > 0) {
-        if !distinct.contains(&area) {
-            distinct.push(area);
-        }
+fn overlay_script(span: Option<&DesktopSpan>, cursor_x: f64, cursor_y: f64) -> String {
+    let mut script = surface_initialization_script("screenshot");
+    if let Some(span) = span {
+        // Lets the page keep its toolbar on one monitor instead of across the bezel.
+        let displays = span.displays_from(cursor_x, cursor_y);
+        script.push_str(&format!(" window.__RECORD_SCREEN_DISPLAYS__ = {displays};"));
     }
-    distinct
+    script
 }
 
-fn area_index_at(areas: &[MonitorArea], x: f64, y: f64) -> Option<usize> {
-    areas.iter().position(|area| {
-        let (left, top) = (f64::from(area.x), f64::from(area.y));
-        x >= left
-            && x < left + f64::from(area.width)
-            && y >= top
-            && y < top + f64::from(area.height)
-    })
-}
-
-fn build_overlay(app: &AppHandle, label: &str, area: &MonitorArea) -> tauri::Result<()> {
+fn build_overlay(
+    app: &AppHandle,
+    label: &str,
+    area: &MonitorArea,
+    script: &str,
+) -> tauri::Result<()> {
     let scale = area.scale_factor.max(1.0);
     // Built hidden: the page calls `show_screenshot_overlay` once the frozen frame is drawn, so
     // the user never sees an empty window.
     let overlay = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("Record Screen Screenshot")
-        .initialization_script(surface_initialization_script("screenshot"))
+        .initialization_script(script)
         .inner_size(
             f64::from(area.width) / scale,
             f64::from(area.height) / scale,
@@ -351,7 +345,7 @@ pub(crate) fn frame_for(app: &AppHandle, label: &str) -> Result<Vec<u8>, String>
 }
 
 pub(crate) fn show_overlay(app: &AppHandle, overlay: &WebviewWindow) -> Result<(), String> {
-    let should_focus = {
+    let (should_focus, spans_monitors) = {
         let state = state(app);
         let mut session = state.lock();
         let session = session
@@ -359,12 +353,25 @@ pub(crate) fn show_overlay(app: &AppHandle, overlay: &WebviewWindow) -> Result<(
             .filter(|session| session.frames.contains_key(overlay.label()))
             .ok_or_else(|| SESSION_CLOSED.to_string())?;
         session.has_visible_overlay = true;
-        session.focus_label.as_deref() == Some(overlay.label())
+        (
+            session.focus_label.as_deref() == Some(overlay.label()),
+            session.spans_monitors,
+        )
     };
-    present(overlay, should_focus)
+    present(overlay, should_focus, spans_monitors)
 }
 
-fn present(overlay: &WebviewWindow, should_focus: bool) -> Result<(), String> {
+fn present(
+    overlay: &WebviewWindow,
+    should_focus: bool,
+    spans_monitors: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if spans_monitors {
+        window::use_fullscreen_on_all_monitors(overlay)?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = spans_monitors;
     overlay.show().map_err(|error| error.to_string())?;
     // Fullscreen keeps panels and docks from covering the frozen frame. macOS would move the
     // window to its own space with an animation, so it relies on always-on-top instead.
@@ -439,17 +446,22 @@ fn pick_destination(directory: &str) -> Result<Option<PathBuf>, String> {
 }
 
 fn set_overlays_visible(app: &AppHandle, id: u64, visible: bool) {
-    let (labels, focus_label) = match state(app).lock().as_ref() {
+    let (labels, focus_label, spans_monitors) = match state(app).lock().as_ref() {
         Some(session) if session.id == id => (
             session.frames.keys().cloned().collect::<Vec<_>>(),
             session.focus_label.clone(),
+            session.spans_monitors,
         ),
         _ => return,
     };
     for label in labels {
         if let Some(overlay) = app.get_webview_window(&label) {
             let result = if visible {
-                present(&overlay, focus_label.as_ref() == Some(&label))
+                present(
+                    &overlay,
+                    focus_label.as_ref() == Some(&label),
+                    spans_monitors,
+                )
             } else {
                 overlay.hide().map_err(|error| error.to_string())
             };
@@ -472,18 +484,8 @@ pub(crate) fn cancel(app: &AppHandle, label: &str) -> Result<(), String> {
 mod tests {
     use std::sync::Arc;
 
-    use super::{ScreenshotState, area_index_at, distinct_areas};
-    use screenshot::{Frame, MonitorArea};
-
-    fn area(x: i32, y: i32) -> MonitorArea {
-        MonitorArea {
-            x,
-            y,
-            width: 1920,
-            height: 1080,
-            scale_factor: 1.0,
-        }
-    }
+    use super::ScreenshotState;
+    use screenshot::Frame;
 
     #[test]
     fn only_one_session_opens_at_a_time() {
@@ -556,19 +558,5 @@ mod tests {
             assert!(page.join().unwrap().is_err());
         });
         assert!(state.update(id, |_| {}).is_err());
-    }
-
-    #[test]
-    fn mirrored_monitors_share_one_overlay() {
-        let areas = distinct_areas([area(0, 0), area(0, 0), area(1920, 0)].into_iter());
-        assert_eq!(areas, vec![area(0, 0), area(1920, 0)]);
-    }
-
-    #[test]
-    fn finds_the_monitor_under_the_cursor() {
-        let areas = [area(0, 0), area(-1920, 0)];
-        assert_eq!(area_index_at(&areas, 10.0, 10.0), Some(0));
-        assert_eq!(area_index_at(&areas, -1.0, 10.0), Some(1));
-        assert_eq!(area_index_at(&areas, 1920.0, 10.0), None);
     }
 }

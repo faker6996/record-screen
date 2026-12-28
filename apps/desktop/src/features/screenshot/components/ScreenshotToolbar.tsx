@@ -17,7 +17,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { computeToolbarPosition, imageToCssRect } from '../model/geometry'
+import { computeToolbarPosition, displayForRect, imageToCssRect } from '../model/geometry'
 import {
   ANNOTATION_COLORS,
   STROKE_SIZES,
@@ -99,6 +99,8 @@ const TOOL_ITEMS: ToolDescriptor[] = [
 ]
 
 export interface ScreenshotToolbarProps {
+  /** The monitors below the overlay, in CSS pixels. */
+  displays: Rect[]
   selection: Rect
   scale: ViewportScale
   tool: ToolId
@@ -120,6 +122,7 @@ export interface ScreenshotToolbarProps {
 }
 
 export const ScreenshotToolbar = memo(function ScreenshotToolbar({
+  displays,
   selection,
   scale,
   tool,
@@ -167,13 +170,8 @@ export const ScreenshotToolbar = memo(function ScreenshotToolbar({
   }, [error])
 
   const cssSelection = imageToCssRect(selection, scale)
-  const position = computeToolbarPosition(
-    cssSelection,
-    size.width,
-    size.height,
-    scale.viewportWidth,
-    scale.viewportHeight,
-  )
+  const display = displayForRect(cssSelection, displays)
+  const position = computeToolbarPosition(cssSelection, size.width, size.height, display)
 
   return (
     <div
@@ -186,6 +184,7 @@ export const ScreenshotToolbar = memo(function ScreenshotToolbar({
       style={{
         left: `${Math.round(position.left)}px`,
         top: `${Math.round(position.top)}px`,
+        maxWidth: `${Math.round(display.width - 16)}px`,
       }}
       onMouseDown={(event) => {
         // Mouse clicks must not take focus: Enter would then press the button instead of copying,

@@ -272,6 +272,8 @@ export function RegionSelectorSurface() {
     }
   }
 
+  const activeDisplay = context.displays?.[0]
+
   return (
     <main
       className="region-selector"
@@ -404,7 +406,10 @@ export function RegionSelectorSurface() {
         setDragMode(null)
       }}
     >
-      <div className="region-selector__copy">
+      <div
+        className="region-selector__copy"
+        style={{ left: (activeDisplay?.x ?? 0) + 20, top: (activeDisplay?.y ?? 0) + 20 }}
+      >
         <strong>Select a region</strong>
         <p>
           Drag a new box, drag inside the current box to move it, or use the

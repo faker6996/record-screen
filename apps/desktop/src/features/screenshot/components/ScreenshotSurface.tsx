@@ -6,6 +6,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { screenshotClient, type ScreenshotSaveMode } from '../../../services/screenshot-client'
@@ -19,6 +20,7 @@ import {
   cssToImagePoint,
   cursorForHandle,
   detectResizeHandle,
+  displayForCorner,
   imageToCssRect,
   moveRectWithinBounds,
   normalizeRect,
@@ -240,6 +242,19 @@ export function ScreenshotSurface() {
   const rafRef = useRef<number | null>(null)
   const submittingRef = useRef(false)
 
+  const displays = useMemo<Rect[]>(() => {
+    const spanned = window.__RECORD_SCREEN_DISPLAYS__
+    return spanned?.length
+      ? spanned
+      : [{ x: 0, y: 0, width: viewport.width, height: viewport.height }]
+  }, [viewport.height, viewport.width])
+  const messageStyle = {
+    '--display-left': `${displays[0].x}px`,
+    '--display-top': `${displays[0].y}px`,
+    '--display-width': `${displays[0].width}px`,
+    '--display-height': `${displays[0].height}px`,
+  } as CSSProperties
+
   const scale = useMemo(
     () =>
       computeViewportScale(
@@ -253,6 +268,7 @@ export function ScreenshotSurface() {
 
   const stateRef = useRef({
     frame,
+    displays,
     history,
     scale,
     tool,
@@ -263,6 +279,7 @@ export function ScreenshotSurface() {
   useLayoutEffect(() => {
     stateRef.current = {
       frame,
+      displays,
       history,
       scale,
       tool,
@@ -376,9 +393,15 @@ export function ScreenshotSurface() {
     if (badge) {
       if (effectiveSelection) {
         const cssRect = imageToCssRect(effectiveSelection, currentScale)
-        const insideTop = cssRect.y < 36
+        const display = displayForCorner(cssRect, stateRef.current.displays)
+        const insideTop = cssRect.y - display.y < 36
         const badgeTop = insideTop ? cssRect.y + 8 : cssRect.y - 32
-        const badgeLeft = clamp(cssRect.x, 8, Math.max(8, currentScale.viewportWidth - 120))
+        const minLeft = display.x + 8
+        const badgeLeft = clamp(
+          cssRect.x,
+          minLeft,
+          Math.max(minLeft, display.x + display.width - 120),
+        )
         badge.hidden = false
         badge.style.left = `${Math.round(badgeLeft)}px`
         badge.style.top = `${Math.round(badgeTop)}px`
@@ -1090,6 +1113,7 @@ export function ScreenshotSurface() {
     return (
       <main
         className="screenshot screenshot--error"
+        style={messageStyle}
         data-testid="screenshot-surface"
       >
         <section className="screenshot__error-card" role="alert">
@@ -1116,6 +1140,7 @@ export function ScreenshotSurface() {
     <main
       className={`screenshot ${isAdjusting ? 'screenshot--adjusting' : ''}`}
       data-testid="screenshot-surface"
+      style={messageStyle}
       onContextMenu={(event) => event.preventDefault()}
     >
       <canvas
@@ -1221,6 +1246,7 @@ export function ScreenshotSurface() {
 
       {frame && selection ? (
         <ScreenshotToolbar
+          displays={displays}
           selection={selection}
           scale={scale}
           tool={tool}

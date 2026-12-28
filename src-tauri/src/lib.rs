@@ -3,6 +3,7 @@ mod bootstrap;
 mod capture_capabilities;
 mod capture_targets;
 mod commands;
+mod desktop_span;
 mod device_discovery;
 mod diagnostics;
 mod launch_on_login;

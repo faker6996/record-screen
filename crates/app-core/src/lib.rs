@@ -46,6 +46,8 @@ pub struct RuntimeDiagnostics {
     pub preferred_system_audio_label: Option<String>,
     pub preferred_encoder_label: Option<String>,
     pub supports_custom_region: bool,
+    /// A region is selected across all monitors instead of inside one of them.
+    pub region_spans_displays: bool,
     pub custom_region_note: String,
     pub supports_system_audio: bool,
     pub system_audio_note: String,

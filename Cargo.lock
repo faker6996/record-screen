@@ -3272,6 +3272,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "time",
+ "x11rb",
 ]
 
 [[package]]

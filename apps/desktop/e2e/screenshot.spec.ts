@@ -35,10 +35,14 @@ function pixelAt(
   ]
 }
 
-async function openScreenshotSurface(page: Page) {
-  await page.addInitScript(() => {
+async function openScreenshotSurface(
+  page: Page,
+  displays?: Array<{ x: number; y: number; width: number; height: number }>,
+) {
+  await page.addInitScript((spanned) => {
     window.__RECORD_SCREEN_SURFACE__ = 'screenshot'
-  })
+    window.__RECORD_SCREEN_DISPLAYS__ = spanned
+  }, displays)
   await page.goto('/')
   await expect(page.getByTestId('screenshot-surface')).toBeVisible()
   await expect(page.locator('.screenshot__loading')).toHaveCount(0)
@@ -399,5 +403,29 @@ test.describe('screenshot annotation editor', () => {
     await page.mouse.click(217, 217)
     await expect(page.getByTestId('screenshot-undo')).toBeEnabled()
     await expect(page.getByTestId('screenshot-dimensions')).toHaveText('24 × 24')
+  })
+
+  test('a crop across two monitors exports in one piece and keeps the controls on one of them', async ({
+    page,
+  }) => {
+    // Two halves of the 1280×720 viewport; the right monitor starts 100px lower.
+    const left = { x: 0, y: 0, width: 640, height: 720 }
+    const right = { x: 640, y: 100, width: 640, height: 620 }
+    await openScreenshotSurface(page, [left, right])
+
+    await drag(page, 440, 160, 1100, 400)
+    await expect(page.getByTestId('screenshot-dimensions')).toHaveText('660 × 240')
+
+    const toolbar = await page.getByTestId('screenshot-toolbar').boundingBox()
+    expect(toolbar!.x).toBeGreaterThanOrEqual(right.x)
+    expect(toolbar!.x + toolbar!.width).toBeLessThanOrEqual(right.x + right.width)
+    expect(toolbar!.y).toBeGreaterThan(400)
+
+    await page.keyboard.press('Enter')
+    const exported = await decodeExportedResult(page)
+    expect([exported.width, exported.height]).toEqual([660, 240])
+    for (const [x, y] of [[10, 10], [199, 120], [200, 120], [650, 230]]) {
+      expect(pixelAt(exported, x, y)).toEqual(expectedSourcePixel(440 + x, 160 + y))
+    }
   })
 })

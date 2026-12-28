@@ -5,6 +5,14 @@ export type AppSurface =
   | 'target-preview'
   | 'screenshot'
 
+/** A monitor in CSS pixels, relative to a window that covers several of them. */
+export interface DisplayRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface RegionSelectorSurfaceContext {
   originX: number
   originY: number
@@ -12,6 +20,8 @@ export interface RegionSelectorSurfaceContext {
   height: number
   scaleFactor: number
   captureTargetId: string
+  /** The active monitor first; empty when the window covers one monitor. */
+  displays?: DisplayRect[]
   initialRegion?: {
     left: number
     top: number
@@ -33,6 +43,8 @@ declare global {
   interface Window {
     __RECORD_SCREEN_PLATFORM__?: AppPlatform
     __RECORD_SCREEN_SURFACE__?: AppSurface
+    /** Set when the screenshot overlay covers several monitors, the active one first. */
+    __RECORD_SCREEN_DISPLAYS__?: DisplayRect[]
     __RECORD_SCREEN_SELECTOR_CONTEXT__?: RegionSelectorSurfaceContext
     __RECORD_SCREEN_TARGET_PREVIEW_CONTEXT__?: TargetPreviewSurfaceContext
   }

@@ -20,7 +20,7 @@ Bấm **Print**, kéo chuột chọn một vùng, vẽ chú thích ngay tại ch
 
 ### Ngoài phạm vi bản đầu
 
-- Chọn một vùng trải qua nhiều màn hình.
+- Chọn một vùng trải qua nhiều màn hình. (Đã có sau bản đầu trên Linux X11, xem mục 4.)
 - Chụp cuộn trang, OCR, tải ảnh lên mạng, ghim ảnh lên màn hình.
 - Mở lại ảnh đã lưu để sửa tiếp.
 
@@ -63,7 +63,7 @@ Bấm **Print**, kéo chuột chọn một vùng, vẽ chú thích ngay tại ch
 flowchart LR
   K["Print / tray / nút bấm / --screenshot"] --> S["src-tauri/screenshot.rs<br/>phiên chụp, cửa sổ overlay"]
   S --> C["crates/screenshot<br/>chụp, PNG, clipboard"]
-  S -->|"1 cửa sổ mỗi màn hình"| O["ScreenshotSurface (React)<br/>chọn vùng, vẽ, xuất PNG"]
+  S -->|"1 cửa sổ phủ mọi màn hình, hoặc 1 cửa sổ mỗi màn hình"| O["ScreenshotSurface (React)<br/>chọn vùng, vẽ, xuất PNG"]
   O -->|"PNG byte thô qua IPC"| S
   S --> CB["Clipboard"]
   S --> F["File PNG"]
@@ -72,9 +72,9 @@ flowchart LR
 **Các quyết định chính**
 
 - **Chụp trước, mở overlay sau.** Overlay không bao giờ lọt vào ảnh, và người dùng thấy đúng khoảnh khắc đã bấm.
-- **Mỗi màn hình một cửa sổ overlay** (`screenshot-0`, `screenshot-1`...). Cách này tránh sai lệch khi các màn hình có tỷ lệ scale khác nhau.
+- **Một cửa sổ overlay phủ mọi màn hình** khi chạy X11, các màn hình cùng tỷ lệ scale và trình quản lý cửa sổ hỗ trợ `_NET_WM_FULLSCREEN_MONITORS`. Nhờ vậy vùng chọn kéo qua được ranh giới. Các trường hợp khác dùng mỗi màn hình một cửa sổ. Logic nằm ở `src-tauri/src/desktop_span.rs`, dùng chung với khung chọn vùng quay.
 - **Vẽ bằng Canvas 2D ở độ phân giải gốc.** Ảnh xuất dùng chung hàm render với màn hình, nên thấy sao lưu vậy. Không thêm thư viện vẽ.
-- **Truyền PNG dạng byte thô**, không dùng base64 hay file tạm. Ảnh chưa lưu không nằm lại trên ổ đĩa.
+- **Truyền byte thô, không dùng base64 hay file tạm.** Khung hình gửi sang trang là điểm ảnh RGBA, ảnh trả về là PNG. Ảnh chưa lưu không nằm lại trên ổ đĩa.
 - **Rust giữ clipboard.** Trên X11, nội dung clipboard chỉ tồn tại khi còn tiến trình sở hữu, nên đối tượng clipboard phải sống cùng app.
 
 ## 5. Hợp đồng giao diện

@@ -220,7 +220,7 @@ export function RecorderPanel({
       disabled: !regionSupported,
     },
   ]
-  // A region is drawn on one screen, so neither windows nor the entire desktop fit here.
+  // Where a region is drawn on one screen, neither windows nor the entire desktop fit here.
   const regionDisplayOptions = useMemo(
     () =>
       captureTargets
@@ -362,15 +362,17 @@ export function RecorderPanel({
                   </span>
                 </div>
                 <div className="row__control">
-                  <Combobox
-                    ariaLabel="Custom region source display"
-                    className="row__combobox"
-                    onChange={(targetId) => {
-                      void onUpdateRegionSourceCaptureTarget(targetId)
-                    }}
-                    options={regionDisplayOptions}
-                    value={regionDisplayId}
-                  />
+                  {diagnostics.regionSpansDisplays ? null : (
+                    <Combobox
+                      ariaLabel="Custom region source display"
+                      className="row__combobox"
+                      onChange={(targetId) => {
+                        void onUpdateRegionSourceCaptureTarget(targetId)
+                      }}
+                      options={regionDisplayOptions}
+                      value={regionDisplayId}
+                    />
+                  )}
                   <button
                     className="button button--secondary"
                     onClick={() => void onOpenRegionSelector()}

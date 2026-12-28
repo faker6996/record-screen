@@ -187,6 +187,7 @@ const mockSnapshot: BootstrapSnapshot = {
     preferredSystemAudioLabel: 'Preview speakers',
     preferredEncoderLabel: 'Preview H.264 encoder',
     supportsCustomRegion: true,
+    regionSpansDisplays: false,
     customRegionNote: 'Preview mode can show the custom-region flow.',
     supportsSystemAudio: true,
     systemAudioNote: 'Preview mode exposes a mock system-audio loopback source.',

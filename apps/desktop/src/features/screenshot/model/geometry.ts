@@ -225,33 +225,63 @@ export function cursorForHandle(handle: ResizeHandle): string {
   }
 }
 
+function overlapArea(a: Rect, b: Rect): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return Math.max(0, width) * Math.max(0, height)
+}
+
+/** The monitor that shows most of the crop, so controls never sit across a bezel. */
+export function displayForRect(rect: Rect, displays: Rect[]): Rect {
+  return displays.reduce((best, display) =>
+    overlapArea(rect, display) > overlapArea(rect, best) ? display : best,
+  )
+}
+
+/** The monitor that contains the top-left corner of the crop, where its size is shown. */
+export function displayForCorner(rect: Rect, displays: Rect[]): Rect {
+  return (
+    displays.find(
+      (display) =>
+        rect.x >= display.x &&
+        rect.x < display.x + display.width &&
+        rect.y >= display.y &&
+        rect.y < display.y + display.height,
+    ) ?? displayForRect(rect, displays)
+  )
+}
+
 export function computeToolbarPosition(
   cssSelection: Rect,
   toolbarWidth: number,
   toolbarHeight: number,
-  viewportWidth: number,
-  viewportHeight: number,
+  display: Rect,
 ): ToolbarPosition {
-  const maxLeft = Math.max(VIEWPORT_MARGIN_CSS_PX, viewportWidth - toolbarWidth - VIEWPORT_MARGIN_CSS_PX)
-  const preferredLeft = cssSelection.x + cssSelection.width / 2 - toolbarWidth / 2
-  const left = clamp(preferredLeft, VIEWPORT_MARGIN_CSS_PX, maxLeft)
+  const displayRight = display.x + display.width
+  const displayBottom = display.y + display.height
+  // Only the part of the crop on this monitor matters for the placement.
+  const cropLeft = clamp(cssSelection.x, display.x, displayRight)
+  const cropRight = clamp(cssSelection.x + cssSelection.width, display.x, displayRight)
+  const cropTop = clamp(cssSelection.y, display.y, displayBottom)
+  const cropBottom = clamp(cssSelection.y + cssSelection.height, display.y, displayBottom)
 
-  const belowTop = cssSelection.y + cssSelection.height + TOOLBAR_GAP_CSS_PX
-  if (belowTop + toolbarHeight + VIEWPORT_MARGIN_CSS_PX <= viewportHeight) {
+  const minLeft = display.x + VIEWPORT_MARGIN_CSS_PX
+  const maxLeft = Math.max(minLeft, displayRight - toolbarWidth - VIEWPORT_MARGIN_CSS_PX)
+  const left = clamp((cropLeft + cropRight) / 2 - toolbarWidth / 2, minLeft, maxLeft)
+
+  const belowTop = cropBottom + TOOLBAR_GAP_CSS_PX
+  if (belowTop + toolbarHeight + VIEWPORT_MARGIN_CSS_PX <= displayBottom) {
     return { left, top: belowTop, placement: 'below' }
   }
 
-  const aboveTop = cssSelection.y - toolbarHeight - TOOLBAR_GAP_CSS_PX
-  if (aboveTop >= VIEWPORT_MARGIN_CSS_PX) {
+  const minTop = display.y + VIEWPORT_MARGIN_CSS_PX
+  const aboveTop = cropTop - toolbarHeight - TOOLBAR_GAP_CSS_PX
+  if (aboveTop >= minTop) {
     return { left, top: aboveTop, placement: 'above' }
   }
 
-  const maxTop = Math.max(VIEWPORT_MARGIN_CSS_PX, viewportHeight - toolbarHeight - VIEWPORT_MARGIN_CSS_PX)
-  const insideTop = clamp(
-    cssSelection.y + cssSelection.height - toolbarHeight - TOOLBAR_GAP_CSS_PX,
-    VIEWPORT_MARGIN_CSS_PX,
-    maxTop,
-  )
+  const maxTop = Math.max(minTop, displayBottom - toolbarHeight - VIEWPORT_MARGIN_CSS_PX)
+  const insideTop = clamp(cropBottom - toolbarHeight - TOOLBAR_GAP_CSS_PX, minTop, maxTop)
   return { left, top: insideTop, placement: 'inside' }
 }
 

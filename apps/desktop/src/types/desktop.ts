@@ -84,6 +84,8 @@ export interface RuntimeDiagnostics {
   preferredSystemAudioLabel: string | null
   preferredEncoderLabel: string | null
   supportsCustomRegion: boolean
+  /** A region is selected across all monitors instead of inside one of them. */
+  regionSpansDisplays: boolean
   customRegionNote: string
   supportsSystemAudio: boolean
   systemAudioNote: string
