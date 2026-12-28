@@ -1,6 +1,6 @@
 <div align="center">
   <h1>🎥 Record Screen</h1>
-  <p>A fast, lightweight, and easy-to-use cross-platform screen recorder.</p>
+  <p>A fast, lightweight, and easy-to-use cross-platform screen recorder and screenshot tool.</p>
 
   <p>
     <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="Cross-Platform" />
@@ -8,6 +8,8 @@
     <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
     <img src="https://img.shields.io/badge/Rust-1.85+-000000?logo=rust&logoColor=white" alt="Rust 1.85+" />
   </p>
+
+  <img src="docs/assets/screenshot-demo.gif" width="820" alt="Taking a screenshot: press Print, drag to select a region, draw a red box and an arrow, add a note, blur an email address, then press Enter to copy" />
 </div>
 
 ---
@@ -17,6 +19,7 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 ## ✨ Key Features
 
 - 🎯 **Capture Anything:** Record your full desktop, a specific window, or drag to select a custom capture region.
+- 📸 **Screenshots You Can Mark Up:** Press <kbd>Print</kbd>, drag a region, draw on it right there, then copy or save.
 - 🔊 **Clear Audio:** Capture your microphone narrations, your system's internal audio, or mix both together effortlessly.
 - ⌨️ **Keyboard-First:** Control your entire recording session using global keyboard shortcuts without needing to click around.
 - ⚡ **High Performance:** Built with modern technologies (Rust) to ensure smooth recording without draining your system resources.
@@ -24,13 +27,50 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 
 ---
 
-## 🚀 Quick Start (How to Use)
+## 🎥 Record Your Screen
+
+<div align="center">
+  <img src="docs/assets/recording-demo.gif" width="820" alt="Recording the desktop: click REC, hide the launcher, stop from the floating HUD, then find the video under Recent" />
+</div>
 
 1. **Launch the App:** Open "Record Screen". A sleek, minimal launcher will appear on your screen.
 2. **Select your Target:** Choose whether you want to record the **Full desktop**, a specific **Window**, or a **Custom region**.
 3. **Configure Audio:** Toggle your **Microphone** or **System Audio** on or off based on your needs.
 4. **Start Recording:** Press `Ctrl/Cmd + Shift + R` or click the Start recording button on the launcher.
 5. **Stop Recording:** Press `Ctrl/Cmd + Shift + R` again. Your video will be saved automatically!
+
+---
+
+## 📸 Take a Screenshot
+
+1. **Press <kbd>Print</kbd>** (macOS: <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd>), or use **Take Screenshot** in the launcher or tray. The screen freezes.
+2. **Drag to select a region.** Drag its edges to adjust it.
+3. **Mark it up** with the toolbar or the keys below.
+4. **Finish:**
+
+| Key | Result |
+| :--- | :--- |
+| <kbd>Enter</kbd> or <kbd>Ctrl/Cmd</kbd> + <kbd>C</kbd> | Copy to the clipboard |
+| <kbd>Ctrl/Cmd</kbd> + <kbd>S</kbd> | Save to `~/Pictures/Record Screen` |
+| <kbd>Ctrl/Cmd</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Choose where to save |
+| <kbd>Esc</kbd> | Step back, then close |
+
+<details>
+<summary><b>Drawing tools and their keys</b></summary>
+
+| Tool | Key | Tool | Key |
+| :--- | :--- | :--- | :--- |
+| Rectangle | <kbd>R</kbd> | Highlighter | <kbd>H</kbd> |
+| Ellipse | <kbd>O</kbd> | Text | <kbd>T</kbd> |
+| Arrow | <kbd>A</kbd> | Numbered step | <kbd>N</kbd> |
+| Line | <kbd>L</kbd> | Blur | <kbd>B</kbd> |
+| Pen | <kbd>P</kbd> | Select / move | <kbd>V</kbd> |
+
+Hold <kbd>Shift</kbd> for squares, circles, and 45° lines. Undo with <kbd>Ctrl/Cmd</kbd> + <kbd>Z</kbd>. For passwords, crop them out instead of blurring.
+
+</details>
+
+> **Linux:** if your desktop already uses <kbd>Print</kbd>, set that system shortcut to run `record-screen-desktop --screenshot`.
 
 ---
 
