@@ -31,6 +31,7 @@ pub(crate) const CLI_FLAG: &str = "--screenshot";
 const WINDOW_LABEL_PREFIX: &str = "screenshot-";
 /// Time for the window manager to repaint what was behind the launcher.
 const LAUNCHER_HIDE_DELAY: Duration = Duration::from_millis(250);
+const LAUNCHER_FOCUS_TIMEOUT: Duration = Duration::from_secs(3);
 const SESSION_CLOSED: &str = "This screenshot session is no longer open.";
 const FRAME_HEADER_LEN: usize = 8;
 /// An overlay that never draws would leave an invisible session blocking the shortcut.
@@ -150,36 +151,86 @@ pub(crate) fn is_overlay_label(label: &str) -> bool {
 pub(crate) fn start(app: &AppHandle, trigger: Trigger) {
     let app = app.clone();
     thread::spawn(move || {
-        let launcher_visible = trigger == Trigger::Launcher
-            && app
-                .get_webview_window(window::MAIN_WINDOW_LABEL)
-                .is_some_and(|launcher| launcher.is_visible().unwrap_or(false));
-        let Some(id) = state(&app).begin(launcher_visible) else {
-            focus_overlay(&app);
-            return;
-        };
-
-        if launcher_visible {
-            let _ = window::hide_target_preview(&app);
-            if let Some(launcher) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
-                let _ = launcher.hide();
-            }
-            thread::sleep(LAUNCHER_HIDE_DELAY);
+        let mut result = run(&app, trigger);
+        if matches!(result, Err(ScreenshotError::Denied)) {
+            result = request_access(&app).and_then(|()| run(&app, trigger));
         }
-
-        match open_overlays(&app, id) {
-            Ok(()) => close_if_never_ready(&app, id),
+        match result {
+            Ok(()) => {}
             Err(ScreenshotError::Cancelled) => {
                 runtime_log::log_runtime_info("screenshot cancelled before the overlay opened");
-                close(&app, id);
             }
             Err(error) => {
-                close(&app, id);
                 emit_runtime_error(&app, &error.to_string());
                 let _ = window::focus_launcher(&app);
             }
         }
     });
+}
+
+fn run(app: &AppHandle, trigger: Trigger) -> Result<(), ScreenshotError> {
+    let launcher_visible = trigger == Trigger::Launcher && is_launcher_visible(app);
+    let Some(id) = state(app).begin(launcher_visible) else {
+        focus_overlay(app);
+        return Ok(());
+    };
+    if launcher_visible {
+        let _ = window::hide_target_preview(app);
+        hide_launcher(app);
+    }
+    match open_overlays(app, id) {
+        Ok(()) => close_if_never_ready(app, id),
+        Err(error) => {
+            close(app, id);
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+/// Makes the desktop ask whether the app may take screenshots, unless it has been answered.
+///
+/// Only Wayland desktops ask, and GNOME refuses to while another app has the focus. The picture
+/// taken here shows the launcher, so it is thrown away.
+pub(crate) fn request_access(app: &AppHandle) -> Result<(), ScreenshotError> {
+    // Holding a session keeps the shortcut from asking a second time.
+    let id = state(app).begin(false).ok_or(ScreenshotError::Cancelled)?;
+    let was_visible = is_launcher_visible(app);
+    let _ = window::focus_launcher(app);
+    wait_for_launcher_focus(app);
+    let result = desktop_span::monitor_areas(app)
+        .map_err(|error| ScreenshotError::Capture(error.to_string()))
+        .and_then(|areas| screenshot::capture_monitors(&areas));
+    if result.is_ok() && !was_visible {
+        hide_launcher(app);
+    }
+    close(app, id);
+    result.map(|_| ())
+}
+
+fn is_launcher_visible(app: &AppHandle) -> bool {
+    app.get_webview_window(window::MAIN_WINDOW_LABEL)
+        .is_some_and(|launcher| launcher.is_visible().unwrap_or(false))
+}
+
+fn hide_launcher(app: &AppHandle) {
+    if let Some(launcher) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
+        let _ = launcher.hide();
+    }
+    thread::sleep(LAUNCHER_HIDE_DELAY);
+}
+
+fn wait_for_launcher_focus(app: &AppHandle) {
+    let started_at = Instant::now();
+    while started_at.elapsed() < LAUNCHER_FOCUS_TIMEOUT {
+        let is_focused = app
+            .get_webview_window(window::MAIN_WINDOW_LABEL)
+            .is_some_and(|launcher| launcher.is_focused().unwrap_or(false));
+        if is_focused {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn open_overlays(app: &AppHandle, id: u64) -> Result<(), ScreenshotError> {

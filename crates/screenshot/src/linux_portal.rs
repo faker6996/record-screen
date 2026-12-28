@@ -8,8 +8,25 @@ use zbus::{
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// The name of the installed desktop file, which the bundler takes from `productName`.
+const APP_ID: &str = "Record Screen";
+
+/// Tells the portal which app is asking. It would otherwise guess from the way the process was
+/// started, and a permission given to the app menu's launch would not count for the Print key's.
+fn register(conn: &Connection) {
+    let options: HashMap<&str, Value> = HashMap::new();
+    // Older portals have no registry, and a build that is not installed has no desktop file.
+    let _ = conn.call_method(
+        Some(PORTAL),
+        "/org/freedesktop/portal/desktop",
+        Some("org.freedesktop.host.portal.Registry"),
+        "Register",
+        &(APP_ID, options),
+    );
+}
 
 fn request(conn: &Connection) -> Result<String, ScreenshotError> {
+    register(conn);
     let sender = conn
         .unique_name()
         .ok_or_else(|| capture_error("missing D-Bus unique name"))?
@@ -57,7 +74,7 @@ fn request(conn: &Connection) -> Result<String, ScreenshotError> {
         )
         .map_err(capture_error),
         1 => Err(ScreenshotError::Cancelled),
-        _ => Err(capture_error(format!("portal response {status}"))),
+        _ => Err(ScreenshotError::Denied),
     }
 }
 

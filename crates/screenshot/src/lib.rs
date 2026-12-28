@@ -26,6 +26,12 @@ pub enum ScreenshotError {
     Unsupported(String),
     #[error("the screenshot request was cancelled or denied")]
     Cancelled,
+    /// The desktop asks for permission only while a window of the app has the focus, so this also
+    /// happens when it was never asked.
+    #[error(
+        "The desktop does not allow Record Screen to take screenshots. Allow it in the system settings, under Apps."
+    )]
+    Denied,
     #[error("failed to capture the screen: {0}")]
     Capture(String),
     #[error("failed to process the PNG image: {0}")]
