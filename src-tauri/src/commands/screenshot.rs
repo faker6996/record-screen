@@ -34,8 +34,7 @@ pub async fn get_screenshot_frame(
     app: AppHandle,
     window: WebviewWindow,
 ) -> Result<Response, String> {
-    let png = screenshot::frame_for(&app, window.label())?;
-    Ok(Response::new(png.to_vec()))
+    run_blocking(move || screenshot::frame_for(&app, window.label()).map(Response::new)).await
 }
 
 #[tauri::command]

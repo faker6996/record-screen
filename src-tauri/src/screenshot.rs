@@ -5,14 +5,14 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
 
-use screenshot::{MonitorArea, ScreenshotError};
+use screenshot::{Frame, MonitorArea, ScreenshotError};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -29,6 +29,8 @@ pub(crate) const CLI_FLAG: &str = "--screenshot";
 const WINDOW_LABEL_PREFIX: &str = "screenshot-";
 /// Time for the window manager to repaint what was behind the launcher.
 const LAUNCHER_HIDE_DELAY: Duration = Duration::from_millis(250);
+const SESSION_CLOSED: &str = "This screenshot session is no longer open.";
+const FRAME_HEADER_LEN: usize = 8;
 /// An overlay that never draws would leave an invisible session blocking the shortcut.
 const OVERLAY_READY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -48,12 +50,15 @@ pub(crate) enum SaveMode {
 #[derive(Default)]
 pub(crate) struct ScreenshotState {
     session: Mutex<Option<Session>>,
+    /// Signalled when the frames arrive and when the session ends.
+    changed: Condvar,
     next_id: AtomicU64,
 }
 
 struct Session {
     id: u64,
-    frames: HashMap<String, Arc<Vec<u8>>>,
+    /// One entry per overlay; `None` until its monitor has been captured.
+    frames: HashMap<String, Option<Arc<Frame>>>,
     focus_label: Option<String>,
     has_visible_overlay: bool,
     restore_launcher: bool,
@@ -84,10 +89,40 @@ impl ScreenshotState {
     fn take(&self, id: u64) -> Option<Session> {
         let mut session = self.lock();
         if session.as_ref().is_some_and(|current| current.id == id) {
+            self.changed.notify_all();
             session.take()
         } else {
             None
         }
+    }
+
+    /// Runs `update` on the session `id`, or reports that it was closed in the meantime.
+    fn update(&self, id: u64, update: impl FnOnce(&mut Session)) -> Result<(), ScreenshotError> {
+        let mut session = self.lock();
+        let session = session
+            .as_mut()
+            .filter(|session| session.id == id)
+            .ok_or(ScreenshotError::Cancelled)?;
+        update(session);
+        self.changed.notify_all();
+        Ok(())
+    }
+
+    /// Waits for the frame of `label`: overlays load while the screen is still being captured.
+    fn wait_for_frame(&self, label: &str) -> Result<Arc<Frame>, String> {
+        let session = self
+            .changed
+            .wait_while(self.lock(), |session| {
+                session
+                    .as_ref()
+                    .and_then(|session| session.frames.get(label))
+                    .is_some_and(Option::is_none)
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        session
+            .as_ref()
+            .and_then(|session| session.frames.get(label).cloned().flatten())
+            .ok_or_else(|| SESSION_CLOSED.to_string())
     }
 
     fn session_of(&self, label: &str) -> Result<u64, String> {
@@ -95,7 +130,7 @@ impl ScreenshotState {
             .as_ref()
             .filter(|session| session.frames.contains_key(label))
             .map(|session| session.id)
-            .ok_or_else(|| "This screenshot session is no longer open.".to_string())
+            .ok_or_else(|| SESSION_CLOSED.to_string())
     }
 }
 
@@ -164,43 +199,39 @@ fn open_overlays(app: &AppHandle, id: u64) -> Result<(), ScreenshotError> {
         .and_then(|cursor| area_index_at(&areas, cursor.x, cursor.y))
         .unwrap_or(0);
 
-    let frames = screenshot::capture_monitors(&areas)?;
-    let captured_ms = started_at.elapsed().as_millis();
-    let images = thread::scope(|scope| {
-        let encoders: Vec<_> = frames
-            .iter()
-            .map(|frame| scope.spawn(|| screenshot::encode_png(frame)))
-            .collect();
-        encoders
-            .into_iter()
-            .map(|encoder| {
-                encoder
-                    .join()
-                    .unwrap_or_else(|_| Err(ScreenshotError::Png("the encoder panicked".into())))
-            })
-            .collect::<Result<Vec<_>, _>>()
-    })?;
-
     let labels: Vec<String> = (0..areas.len())
         .map(|index| format!("{WINDOW_LABEL_PREFIX}{id}-{index}"))
         .collect();
-    {
-        let state = state(app);
-        let mut session = state.lock();
-        let Some(session) = session.as_mut().filter(|session| session.id == id) else {
-            return Err(ScreenshotError::Cancelled);
-        };
+    state(app).update(id, |session| {
         session.focus_label = labels.get(focus_index).cloned();
-        session.frames = labels
-            .iter()
-            .cloned()
-            .zip(images.into_iter().map(Arc::new))
-            .collect();
-    }
+        session.frames = labels.iter().map(|label| (label.clone(), None)).collect();
+    })?;
 
-    for (label, area) in labels.iter().zip(&areas) {
-        build_overlay(app, label, area).map_err(capture_error)?;
-    }
+    // A webview takes longer to start than the screen takes to capture, so do both at once. The
+    // windows stay hidden until they have drawn their frame and cannot end up in the picture.
+    let (frames, captured_ms, built) = thread::scope(|scope| {
+        let capture = scope.spawn(|| {
+            let frames = screenshot::capture_monitors(&areas);
+            (frames, started_at.elapsed().as_millis())
+        });
+        let built = labels
+            .iter()
+            .zip(&areas)
+            .try_for_each(|(label, area)| build_overlay(app, label, area));
+        let (frames, captured_ms) = capture.join().unwrap_or_else(|_| {
+            let error = ScreenshotError::Capture("the capture thread panicked".into());
+            (Err(error), 0)
+        });
+        (frames, captured_ms, built)
+    });
+    let frames = frames?;
+    built.map_err(capture_error)?;
+
+    state(app).update(id, |session| {
+        for (label, frame) in labels.iter().zip(frames) {
+            session.frames.insert(label.clone(), Some(Arc::new(frame)));
+        }
+    })?;
     runtime_log::log_runtime_info(&format!(
         "screenshot overlays created | monitors={} | capture_ms={captured_ms} | total_ms={}",
         areas.len(),
@@ -306,12 +337,17 @@ pub(crate) fn close_for_window(app: &AppHandle, label: &str) {
     }
 }
 
-pub(crate) fn frame_for(app: &AppHandle, label: &str) -> Result<Arc<Vec<u8>>, String> {
-    state(app)
-        .lock()
-        .as_ref()
-        .and_then(|session| session.frames.get(label).cloned())
-        .ok_or_else(|| "This screenshot session is no longer open.".to_string())
+/// The frozen frame of an overlay: width and height as little-endian `u32`, then RGBA pixels.
+///
+/// Raw pixels on purpose: encoding the screen as PNG only to decode it again in the page delays
+/// the overlay.
+pub(crate) fn frame_for(app: &AppHandle, label: &str) -> Result<Vec<u8>, String> {
+    let frame = state(app).wait_for_frame(label)?;
+    let mut message = Vec::with_capacity(FRAME_HEADER_LEN + frame.rgba.len());
+    message.extend_from_slice(&frame.width.to_le_bytes());
+    message.extend_from_slice(&frame.height.to_le_bytes());
+    message.extend_from_slice(&frame.rgba);
+    Ok(message)
 }
 
 pub(crate) fn show_overlay(app: &AppHandle, overlay: &WebviewWindow) -> Result<(), String> {
@@ -321,7 +357,7 @@ pub(crate) fn show_overlay(app: &AppHandle, overlay: &WebviewWindow) -> Result<(
         let session = session
             .as_mut()
             .filter(|session| session.frames.contains_key(overlay.label()))
-            .ok_or_else(|| "This screenshot session is no longer open.".to_string())?;
+            .ok_or_else(|| SESSION_CLOSED.to_string())?;
         session.has_visible_overlay = true;
         session.focus_label.as_deref() == Some(overlay.label())
     };
@@ -434,8 +470,10 @@ pub(crate) fn cancel(app: &AppHandle, label: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::{ScreenshotState, area_index_at, distinct_areas};
-    use screenshot::MonitorArea;
+    use screenshot::{Frame, MonitorArea};
 
     fn area(x: i32, y: i32) -> MonitorArea {
         MonitorArea {
@@ -471,6 +509,53 @@ mod tests {
         let state = ScreenshotState::default();
         state.begin(false);
         assert!(state.session_of("main").is_err());
+    }
+
+    #[test]
+    fn a_page_waits_until_its_frame_is_captured() {
+        let state = ScreenshotState::default();
+        let id = state.begin(false).expect("session opens");
+        let label = "screenshot-0-0";
+        state
+            .update(id, |session| {
+                session.frames.insert(label.to_string(), None);
+            })
+            .expect("session is open");
+
+        std::thread::scope(|scope| {
+            let page = scope.spawn(|| state.wait_for_frame(label));
+            let frame = Frame {
+                width: 1,
+                height: 1,
+                rgba: vec![1, 2, 3, 255],
+            };
+            state
+                .update(id, |session| {
+                    session
+                        .frames
+                        .insert(label.to_string(), Some(Arc::new(frame.clone())));
+                })
+                .expect("session is open");
+            assert_eq!(*page.join().unwrap().expect("the frame arrives"), frame);
+        });
+    }
+
+    #[test]
+    fn closing_the_session_releases_a_waiting_page() {
+        let state = ScreenshotState::default();
+        let id = state.begin(false).expect("session opens");
+        state
+            .update(id, |session| {
+                session.frames.insert("screenshot-0-0".to_string(), None);
+            })
+            .expect("session is open");
+
+        std::thread::scope(|scope| {
+            let page = scope.spawn(|| state.wait_for_frame("screenshot-0-0"));
+            state.take(id);
+            assert!(page.join().unwrap().is_err());
+        });
+        assert!(state.update(id, |_| {}).is_err());
     }
 
     #[test]

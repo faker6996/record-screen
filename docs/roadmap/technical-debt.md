@@ -1,16 +1,20 @@
 # Nợ kỹ thuật
 
-Các vấn đề đã biết nhưng chưa xử lý, để dành cho đợt tối ưu hiệu suất. Xong mục nào thì xoá mục đó.
-Ghi nhận ngày 2026-12-28, lúc làm mới giao diện.
+Các vấn đề đã biết nhưng chưa xử lý. Xong mục nào thì xoá mục đó.
+Ghi nhận ngày 2026-12-28, cập nhật sau đợt tối ưu hiệu suất cùng ngày.
 
 ## Hiệu suất
 
 | Vấn đề | Căn cứ | Hướng xử lý |
 | --- | --- | --- |
-| Lớp phủ chụp màn hình mở chậm | Bản release: khoảng 290 ms ở 1080p, 480 ms ở 4K | Đo riêng từng bước (chụp, mã hoá PNG, mở webview), rồi giữ sẵn cửa sổ như HUD |
-| Mỗi cửa sổ phụ nạp toàn bộ giao diện | Một file JS khoảng 325 kB dùng chung cho launcher, HUD, chọn vùng, xem trước và chụp ảnh | Tách theo surface bằng `import()` trong `App.tsx` |
-| Quét lại thiết bị mỗi khi app nhận focus | `use-desktop-state.ts` gọi `get_bootstrap`, rồi `get_capture_targets` và `get_audio_inputs`; giãn cách tối thiểu 1,5 giây | Đo thời gian quét; chỉ quét khi trang Record đang mở, hoặc nghe sự kiện cửa sổ và thiết bị |
-| Font kèm bộ chữ không cần | Cyrillic và Greek chiếm khoảng 70 kB trong bộ cài | Chỉ import Latin, Latin mở rộng và tiếng Việt |
+| Thu nhỏ 4K xuống 1080p vẫn chạy trên CPU | Khoảng 50% một nhân, đo riêng pipeline GStreamer | Dùng `cudaconvertscale` khi máy có `libnvrtc` |
+| Máy không có NVENC vẫn đổi màu trên CPU | `videoconvert` sang NV12 hoặc I420 cho Vulkan, VAAPI và x264 | Đo trên máy AMD và Intel trước khi sửa |
+
+### Đã đo và quyết định không làm
+
+- **Tách mã theo từng cửa sổ:** lớp phủ chụp ảnh không nhanh hơn (239 và 242 ms), bộ nhớ như cũ. Nếu dùng `React.lazy` thì còn chậm thêm khoảng 300 ms.
+- **Giữ sẵn cửa sổ chụp ảnh:** bớt được khoảng 120 ms trong 240 ms, nhưng chiếm thường trực khoảng 55 MB.
+- **Bỏ font Cyrillic và Greek:** chỉ giảm khoảng 70 kB trong file chạy 11 MB.
 
 ## Độ tin cậy của code
 

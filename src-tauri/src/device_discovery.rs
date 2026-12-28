@@ -1,6 +1,6 @@
 use std::{
     sync::atomic::{AtomicBool, Ordering},
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, OnceLock, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -70,15 +70,30 @@ fn load_snapshot(force_refresh: bool) -> DeviceDiscoverySnapshot {
     }
 
     drop(cache_guard);
-    let snapshot = discover_devices();
-    let mut cache_guard = cache()
+    scan()
+}
+
+/// Scans the devices, or shares the result of a scan that another caller finished meanwhile: the
+/// launcher asks for the displays and the microphones at the same moment.
+fn scan() -> DeviceDiscoverySnapshot {
+    static SCAN: Mutex<()> = Mutex::new(());
+
+    let requested_at = Instant::now();
+    let _scan = SCAN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(entry) = cache()
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    *cache_guard = Some(CachedDeviceDiscovery {
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .filter(|entry| entry.refreshed_at >= requested_at)
+    {
+        return entry.snapshot.clone();
+    }
+
+    let snapshot = discover_devices();
+    *cache().lock().unwrap_or_else(PoisonError::into_inner) = Some(CachedDeviceDiscovery {
         snapshot: snapshot.clone(),
         refreshed_at: Instant::now(),
     });
-
     snapshot
 }
 
@@ -91,14 +106,7 @@ fn schedule_background_refresh() {
     }
 
     std::thread::spawn(|| {
-        let snapshot = discover_devices();
-        let mut cache = cache()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *cache = Some(CachedDeviceDiscovery {
-            snapshot,
-            refreshed_at: Instant::now(),
-        });
+        scan();
         refresh_in_flight().store(false, Ordering::Release);
     });
 }

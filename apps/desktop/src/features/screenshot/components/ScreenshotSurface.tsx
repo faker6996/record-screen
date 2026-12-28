@@ -44,13 +44,6 @@ import {
 } from '../model/types'
 import { ScreenshotToolbar } from './ScreenshotToolbar'
 
-interface LoadedFrame {
-  bitmap: ImageBitmap
-  imageData: ImageData
-  width: number
-  height: number
-}
-
 interface TextDraft {
   x: number
   y: number
@@ -221,7 +214,7 @@ function buildShapeDraft(
 export function ScreenshotSurface() {
   const initialPrefs = useMemo(() => loadScreenshotPrefs(), [])
 
-  const [frame, setFrame] = useState<LoadedFrame | null>(null)
+  const [frame, setFrame] = useState<ImageData | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -290,60 +283,23 @@ export function ScreenshotSurface() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
-  // Load and decode the frozen frame safely under React StrictMode double-mount.
   useEffect(() => {
     let cancelled = false
-    let loadedBitmap: ImageBitmap | null = null
-
-    async function loadFrame() {
-      try {
-        const blob = await screenshotClient.getFrame()
-        if (cancelled) {
-          return
+    screenshotClient.getFrame().then(
+      (loadedFrame) => {
+        if (!cancelled) {
+          setFrame(loadedFrame)
+          setLoadError(null)
         }
-        const bitmap = await createImageBitmap(blob)
-        if (cancelled) {
-          bitmap.close()
-          return
-        }
-        loadedBitmap = bitmap
-
-        const offscreen = document.createElement('canvas')
-        offscreen.width = bitmap.width
-        offscreen.height = bitmap.height
-        const ctx = offscreen.getContext('2d')
-        if (!ctx) {
-          throw new Error('Canvas 2D is unavailable.')
-        }
-        ctx.drawImage(bitmap, 0, 0)
-        const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height)
-        if (cancelled) {
-          bitmap.close()
-          loadedBitmap = null
-          return
-        }
-
-        setFrame({
-          bitmap,
-          imageData,
-          width: bitmap.width,
-          height: bitmap.height,
-        })
-        setLoadError(null)
-      } catch (err) {
+      },
+      (err: unknown) => {
         if (!cancelled) {
           setLoadError(errorMessage(err, 'Unable to load screenshot frame.'))
         }
-      }
-    }
-
-    void loadFrame()
+      },
+    )
     return () => {
       cancelled = true
-      if (loadedBitmap) {
-        loadedBitmap.close()
-        loadedBitmap = null
-      }
     }
   }, [])
 
@@ -359,8 +315,7 @@ export function ScreenshotSurface() {
     if (!ctx) {
       return
     }
-    ctx.clearRect(0, 0, frame.width, frame.height)
-    ctx.drawImage(frame.bitmap, 0, 0)
+    ctx.putImageData(frame, 0, 0)
   }, [frame])
 
   const renderStageNow = useCallback(() => {
@@ -408,7 +363,7 @@ export function ScreenshotSurface() {
     }
 
     renderPreviewStage(ctx, {
-      sourceImageData: currentFrame.imageData,
+      sourceImageData: currentFrame,
       selection: effectiveSelection,
       annotations: effectiveAnnotations,
       draft: effectiveDraft,
@@ -614,8 +569,7 @@ export function ScreenshotSurface() {
       setActionError(null)
       try {
         const png = await exportSelectionToPng(
-          currentFrame.bitmap,
-          currentFrame.imageData,
+          currentFrame,
           selection,
           annotationsForExport,
         )

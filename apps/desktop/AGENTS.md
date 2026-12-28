@@ -41,6 +41,7 @@ These rules govern all frontend UI/UX, styling, motion, accessibility, and inter
 - **Tactile press feedback:** Interactive buttons, icon actions, combobox triggers, sidebar nav items, and the record/pause buttons MUST provide subtle `:active:not(:disabled)` scale feedback (`scale(0.94)`–`scale(0.99)` depending on size).
 - **No jumpy navigation:** Sidebar nav items MUST NOT translate horizontally on hover (`translateX`); change background and text color cleanly instead.
 - **Popover & modal entrances:** Dropdown menus open from `transform-origin: top center` (`opacity` + slight `translateY`/`scale`, `160ms var(--ease-out)`). Modals fade backdrop and subtly lift/scale the dialog (`180–220ms var(--ease-out)`).
+- **No endless animation while recording:** A pulsing dot repaints at 60 fps and cost most of a CPU core together with the encoder. The recording dot is static; the running timer shows that recording is alive. Endless loops are only for spinners that last seconds.
 - **Reduced motion:** Keep the global `@media (prefers-reduced-motion: reduce)` rule in `styles/foundation/base.css` intact so all animations and transitions collapse cleanly for motion-sensitive users.
 
 ## 5. Accessibility, Keyboard & Modal Behavior

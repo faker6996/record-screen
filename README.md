@@ -30,7 +30,7 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 ## 🎥 Record Your Screen
 
 <div align="center">
-  <img src="docs/assets/recording-demo.gif" width="820" alt="Recording the desktop: click REC, hide the launcher, stop from the floating HUD, then find the video under Recent" />
+  <img src="docs/assets/recording-demo.gif" width="820" alt="Recording the desktop: click Start recording, hide the launcher, stop from the floating HUD, then find the video under Recent" />
 </div>
 
 1. **Launch the App:** Open "Record Screen". A sleek, minimal launcher will appear on your screen.

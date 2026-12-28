@@ -22,6 +22,8 @@ const GPU_ENCODER_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct GstreamerEncoderSupport {
     nvh264enc: bool,
+    /// The encoder takes screen pixels as they are and converts them on the GPU.
+    nvh264enc_bgrx: bool,
     vulkanh264enc: bool,
     vaapih264enc: bool,
     x264enc: bool,
@@ -82,7 +84,11 @@ fn encoder_plan_for_quality_with_support(
         return Some(GstreamerEncoderPlan {
             element_name: "nvh264enc",
             label: "NVENC H.264".to_string(),
-            input_format: "NV12",
+            input_format: if support.nvh264enc_bgrx {
+                "BGRx"
+            } else {
+                "NV12"
+            },
             pre_encoder_elements: Vec::new(),
             property_args: vec![
                 "preset=low-latency-hq".to_string(),
@@ -140,7 +146,12 @@ fn encoder_plan_for_quality_with_support(
 
 fn force_cpu_encoder_enabled() -> bool {
     env::var("RECORD_SCREEN_FORCE_CPU_ENCODER")
-        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .map(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes"
+            )
+        })
         .unwrap_or(false)
 }
 
@@ -149,6 +160,7 @@ fn probe_encoder_support() -> GstreamerEncoderSupport {
     if force_cpu_encoder_enabled() {
         return GstreamerEncoderSupport {
             nvh264enc: false,
+            nvh264enc_bgrx: false,
             vulkanh264enc: false,
             vaapih264enc: false,
             x264enc,
@@ -178,6 +190,8 @@ fn probe_encoder_support() -> GstreamerEncoderSupport {
 
     GstreamerEncoderSupport {
         nvh264enc,
+        nvh264enc_bgrx: nvh264enc
+            && gst_inspect("nvh264enc").is_some_and(|details| details.contains("BGRx")),
         vulkanh264enc,
         vaapih264enc,
         x264enc,
@@ -279,26 +293,32 @@ pub fn preferred_aac_encoder_args() -> Option<Vec<String>> {
 }
 
 pub(crate) fn gst_inspect_available(element: &str) -> bool {
-    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    gst_inspect(element).is_some()
+}
+
+/// The `gst-inspect-1.0` description of an element, or `None` when it is not installed.
+fn gst_inspect(element: &str) -> Option<String> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
 
     if let Ok(guard) = cache.lock() {
-        if let Some(&available) = guard.get(element) {
-            return available;
+        if let Some(details) = guard.get(element) {
+            return details.clone();
         }
     }
 
-    let available = Command::new("gst-inspect-1.0")
+    let details = Command::new("gst-inspect-1.0")
         .arg(element)
         .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false);
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
 
     if let Ok(mut guard) = cache.lock() {
-        guard.insert(element.to_string(), available);
+        guard.insert(element.to_string(), details.clone());
     }
 
-    available
+    details
 }
 
 pub(crate) fn availability_for(
@@ -403,6 +423,7 @@ mod tests {
             "1080p / 30 fps",
             GstreamerEncoderSupport {
                 nvh264enc: false,
+                nvh264enc_bgrx: false,
                 vulkanh264enc: true,
                 vaapih264enc: false,
                 x264enc: true,
@@ -419,6 +440,7 @@ mod tests {
             "1080p / 30 fps",
             GstreamerEncoderSupport {
                 nvh264enc: false,
+                nvh264enc_bgrx: false,
                 vulkanh264enc: false,
                 vaapih264enc: false,
                 x264enc: true,
@@ -429,5 +451,26 @@ mod tests {
         assert_eq!(cpu_plan.element_name, "x264enc");
         assert_eq!(cpu_plan.input_format, "I420");
         assert!(cpu_plan.pre_encoder_elements.is_empty());
+    }
+
+    #[test]
+    fn nvenc_takes_screen_pixels_only_when_the_encoder_lists_them() {
+        let input_format = |nvh264enc_bgrx| {
+            encoder_plan_for_quality_with_support(
+                "1080p / 30 fps",
+                GstreamerEncoderSupport {
+                    nvh264enc: true,
+                    nvh264enc_bgrx,
+                    vulkanh264enc: false,
+                    vaapih264enc: false,
+                    x264enc: true,
+                },
+            )
+            .expect("expected an NVENC plan")
+            .input_format
+        };
+
+        assert_eq!(input_format(true), "BGRx");
+        assert_eq!(input_format(false), "NV12");
     }
 }

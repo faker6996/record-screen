@@ -380,7 +380,6 @@ export function renderPreviewStage(
 }
 
 export async function exportSelectionToPng(
-  sourceBitmap: ImageBitmap,
   sourceImageData: ImageData,
   selection: Rect,
   annotations: Annotation[],
@@ -399,17 +398,7 @@ export async function exportSelectionToPng(
   }
 
   // Exact 1:1 integer pixel copy ensures unannotated pixels are byte-identical to the source frame.
-  ctx.drawImage(
-    sourceBitmap,
-    sx,
-    sy,
-    exportWidth,
-    exportHeight,
-    0,
-    0,
-    exportWidth,
-    exportHeight,
-  )
+  ctx.putImageData(sourceImageData, -sx, -sy, sx, sy, exportWidth, exportHeight)
 
   ctx.save()
   ctx.translate(-sx, -sy)

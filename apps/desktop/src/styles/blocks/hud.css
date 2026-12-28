@@ -59,7 +59,6 @@
 
 .hud__dot--recording {
   background: var(--color-accent);
-  animation: hud-recording-pulse 1.6s var(--ease-in-out) infinite;
 }
 
 .hud__controls {
@@ -120,17 +119,6 @@
   place-items: center;
   color: var(--color-text-tertiary);
   cursor: move;
-}
-
-@keyframes hud-recording-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.45;
-  }
 }
 
 @keyframes hud-spin {

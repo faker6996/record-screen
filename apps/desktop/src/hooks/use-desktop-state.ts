@@ -228,6 +228,7 @@ export function useDesktopState() {
 
   useEffect(() => {
     let isDisposed = false
+    let recorderEvents = 0
     let deferredLoadTimer: number | null = null
     const deferredRefreshTimers = new Set<number>()
     let unlistenRecorder: () => void = () => undefined
@@ -388,24 +389,39 @@ export function useDesktopState() {
       }
     }
 
+    // A global shortcut makes X11 take the focus away and give it back, which starts a refresh at
+    // the very moment the shortcut changes the state. The answer may then be older than what the
+    // launcher already shows, for example a microphone that was just switched on: ask again.
     async function refreshSnapshot() {
       try {
-        const nextSnapshot = await desktopClient.getBootstrap()
-        if (isDisposed) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const recorderEventsBefore = recorderEvents
+          const settingsBefore = snapshotRef.current?.settings
+          const nextSnapshot = await desktopClient.getBootstrap()
+          if (isDisposed) {
+            return
+          }
+          if (
+            recorderEvents !== recorderEventsBefore ||
+            snapshotRef.current?.settings !== settingsBefore
+          ) {
+            continue
+          }
+
+          startTransition(() => {
+            setSnapshot(nextSnapshot)
+            setRecorder(nextSnapshot.recorder)
+            setError(null)
+          })
           return
         }
-
-        startTransition(() => {
-          setSnapshot(nextSnapshot)
-          setRecorder(nextSnapshot.recorder)
-          setError(null)
-        })
       } catch {
         // Ignore snapshot refresh failures and keep the last known launcher state.
       }
     }
 
     function applyRecorderSnapshot(recorder: RecorderSnapshot) {
+      recorderEvents += 1
       startTransition(() => {
         setRecorder(recorder)
       })

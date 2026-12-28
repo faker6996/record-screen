@@ -7,6 +7,7 @@ pub mod wayland_portal;
 
 use std::{
     env, fs,
+    io::Read,
     process::{Command, Output, Stdio},
     thread,
     time::{Duration, Instant, SystemTime},
@@ -31,6 +32,7 @@ use capture::{
 const MONITOR_TARGET_PREFIX: &str = "monitor:";
 const WINDOW_TARGET_PREFIX: &str = "window:";
 const DISCOVERY_COMMAND_TIMEOUT: Duration = Duration::from_millis(1_500);
+const DISCOVERY_POLL_INTERVAL: Duration = Duration::from_millis(3);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LinuxDesktopSession {
     X11 {
@@ -772,37 +774,31 @@ fn query_audio_inputs() -> Result<Vec<AudioInputOption>, CaptureError> {
 }
 
 pub(crate) fn query_monitors() -> Result<Vec<MonitorDescriptor>, CaptureError> {
-    let output = run_command_with_timeout(
-        "xrandr",
-        &["--listmonitors"],
-        DISCOVERY_COMMAND_TIMEOUT,
-    )?;
-
-    if !output.status.success() {
-        return Err(CaptureError::BackendUnavailable(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ));
+    // `--listmonitors` makes some X drivers probe the hardware, which stalls the whole desktop for
+    // a few hundred milliseconds. The current configuration answers the same question at once.
+    if let Ok(listing) = run_discovery_command("xrandr", &["--current"]) {
+        let monitors = parse_current_outputs(&listing);
+        if !monitors.is_empty() {
+            return Ok(monitors);
+        }
     }
 
-    let listing = String::from_utf8_lossy(&output.stdout);
-    Ok(parse_monitors(&listing))
+    run_discovery_command("xrandr", &["--listmonitors"]).map(|listing| parse_monitors(&listing))
 }
 
 fn query_windows() -> Result<Vec<WindowDescriptor>, CaptureError> {
-    let output = run_command_with_timeout(
-        "xwininfo",
-        &["-root", "-tree"],
-        DISCOVERY_COMMAND_TIMEOUT,
-    )?;
+    run_discovery_command("xwininfo", &["-root", "-tree"]).map(|listing| parse_windows(&listing))
+}
 
+fn run_discovery_command(program: &str, args: &[&str]) -> Result<String, CaptureError> {
+    let output = run_command_with_timeout(program, args, DISCOVERY_COMMAND_TIMEOUT)?;
     if !output.status.success() {
         return Err(CaptureError::BackendUnavailable(
             String::from_utf8_lossy(&output.stderr).trim().to_string(),
         ));
     }
 
-    let listing = String::from_utf8_lossy(&output.stdout);
-    Ok(parse_windows(&listing))
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn run_command_with_timeout(
@@ -810,38 +806,104 @@ fn run_command_with_timeout(
     args: &[&str],
     timeout: Duration,
 ) -> Result<Output, CaptureError> {
+    let unavailable = |error: std::io::Error| CaptureError::BackendUnavailable(error.to_string());
     let mut child = Command::new(program)
         .args(args)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| CaptureError::BackendUnavailable(error.to_string()))?;
+        .map_err(unavailable)?;
+    // Drain the pipes while waiting: a child that fills one would otherwise never exit.
+    let stdout = child.stdout.take().map(read_in_background);
+    let stderr = child.stderr.take().map(read_in_background);
     let started_at = Instant::now();
 
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => {
-                return child
-                    .wait_with_output()
-                    .map_err(|error| CaptureError::BackendUnavailable(error.to_string()));
-            }
-            Ok(None) => {
-                if started_at.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(CaptureError::BackendUnavailable(format!(
-                        "`{program} {}` timed out after {} ms",
-                        args.join(" "),
-                        timeout.as_millis(),
-                    )));
-                }
-            }
-            Err(error) => {
-                return Err(CaptureError::BackendUnavailable(error.to_string()));
-            }
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(unavailable)? {
+            break status;
         }
+        if started_at.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CaptureError::BackendUnavailable(format!(
+                "`{program} {}` timed out after {} ms",
+                args.join(" "),
+                timeout.as_millis(),
+            )));
+        }
+        thread::sleep(DISCOVERY_POLL_INTERVAL);
+    };
 
-        thread::sleep(Duration::from_millis(25));
+    let collect = |reader: Option<thread::JoinHandle<Vec<u8>>>| {
+        reader
+            .and_then(|reader| reader.join().ok())
+            .unwrap_or_default()
+    };
+    Ok(Output {
+        status,
+        stdout: collect(stdout),
+        stderr: collect(stderr),
+    })
+}
+
+fn read_in_background(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        bytes
+    })
+}
+
+/// Parses `xrandr --current`: one line per output, with a geometry only when it is lit.
+fn parse_current_outputs(listing: &str) -> Vec<MonitorDescriptor> {
+    let mut outputs: Vec<_> = listing
+        .lines()
+        .filter_map(|line| {
+            let mut tokens = line.split_whitespace();
+            let connector = tokens.next()?;
+            if tokens.next()? != "connected" {
+                return None;
+            }
+            let mut token = tokens.next()?;
+            let is_primary = token == "primary";
+            if is_primary {
+                token = tokens.next()?;
+            }
+            Some((connector, is_primary, parse_monitor_geometry(token)?))
+        })
+        .collect();
+    // Same order as `--listmonitors`, which numbers the primary display first.
+    outputs.sort_by_key(|(_, is_primary, _)| !is_primary);
+
+    outputs
+        .into_iter()
+        .enumerate()
+        .map(|(index, (connector, is_primary, geometry))| {
+            monitor_descriptor(index + 1, connector, is_primary, geometry)
+        })
+        .collect()
+}
+
+fn monitor_descriptor(
+    position: usize,
+    connector: &str,
+    is_primary: bool,
+    (width, height, x, y): (u32, u32, i32, i32),
+) -> MonitorDescriptor {
+    let label = if is_primary {
+        format!("Display {position} · Primary ({connector})")
+    } else {
+        format!("Display {position} · {connector}")
+    };
+    MonitorDescriptor {
+        connector: connector.to_string(),
+        label,
+        width,
+        height,
+        x,
+        y,
+        is_primary,
     }
 }
 
@@ -858,28 +920,17 @@ fn parse_monitors(listing: &str) -> Vec<MonitorDescriptor> {
             continue;
         }
 
-        let flags_token = tokens[1];
-        let geometry_token = tokens[2];
-        let connector = tokens.last().unwrap_or(&"").to_string();
-        let Some((width, height, x, y)) = parse_monitor_geometry(geometry_token) else {
+        let is_primary = tokens[1].contains('*');
+        let connector = tokens.last().unwrap_or(&"");
+        let Some(geometry) = parse_monitor_geometry(tokens[2]) else {
             continue;
         };
-        let position = monitors.len() + 1;
-        let primary_label = if flags_token.contains('*') {
-            format!("Display {position} · Primary ({connector})")
-        } else {
-            format!("Display {position} · {connector}")
-        };
-
-        monitors.push(MonitorDescriptor {
+        monitors.push(monitor_descriptor(
+            monitors.len() + 1,
             connector,
-            label: primary_label,
-            width,
-            height,
-            x,
-            y,
-            is_primary: flags_token.contains('*'),
-        });
+            is_primary,
+            geometry,
+        ));
     }
 
     monitors
@@ -1022,9 +1073,9 @@ mod tests {
     use super::{
         LinuxDesktopSession, classify_desktop_session, gst_bitrate_for_quality,
         native_audio_backend, native_capture_backend, native_encoder_backend,
-        parse_ffprobe_duration_output, parse_gst_discoverer_duration_output, parse_hms_duration,
-        parse_monitors, parse_windows, portal_backend_availability_for,
-        x11_gstreamer_backend_availability_for,
+        parse_current_outputs, parse_ffprobe_duration_output, parse_gst_discoverer_duration_output,
+        parse_hms_duration, parse_monitors, parse_windows, portal_backend_availability_for,
+        run_command_with_timeout, x11_gstreamer_backend_availability_for,
     };
     use crate::wayland_portal::{
         PipeWireGstreamerSupport, ScreenCastPortalCapabilities, ScreenCastPortalProbe,
@@ -1045,6 +1096,35 @@ mod tests {
         assert!(monitors[0].is_primary);
         assert_eq!(monitors[1].connector, "HDMI-0");
         assert_eq!(monitors[1].x, 1920);
+    }
+
+    #[test]
+    fn current_outputs_match_the_monitor_listing() {
+        let outputs = parse_current_outputs(
+            "Screen 0: minimum 8 x 8, current 3000 x 1920, maximum 32767 x 32767\n\
+             DVI-D-0 disconnected (normal left inverted right x axis y axis)\n\
+             HDMI-0 connected 1080x1920+1920+0 left (normal left inverted right) 600mm x 330mm\n   \
+             1920x1080     60.00*+\n\
+             DP-2 connected (normal left inverted right x axis y axis)\n\
+             DP-1 connected primary 1920x1080+0+0 (normal left inverted right) 600mm x 330mm\n",
+        );
+        let listed = parse_monitors(
+            "Monitors: 2\n 0: +*DP-1 1920/600x1080/330+0+0  DP-1\n 1: +HDMI-0 1080/600x1920/330+1920+0  HDMI-0\n",
+        );
+
+        assert_eq!(outputs, listed);
+        assert_eq!(outputs[0].label, "Display 1 · Primary (DP-1)");
+    }
+
+    #[test]
+    fn discovery_reads_more_than_one_pipe_buffer() {
+        let output = run_command_with_timeout(
+            "head",
+            &["-c", "300000", "/dev/zero"],
+            Duration::from_secs(5),
+        )
+        .expect("the command should finish");
+        assert_eq!(output.stdout.len(), 300_000);
     }
 
     #[test]

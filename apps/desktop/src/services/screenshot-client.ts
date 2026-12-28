@@ -22,7 +22,7 @@ function isTauriRuntime() {
 }
 
 /** A deterministic 1280×720 frame: 40px checkerboard cells with position-dependent colors. */
-async function mockFrame(): Promise<Blob> {
+function mockFrame(): ImageData {
   const canvas = document.createElement('canvas')
   canvas.width = 1280
   canvas.height = 720
@@ -37,12 +37,19 @@ async function mockFrame(): Promise<Blob> {
       context.fillRect(x, y, 40, 40)
     }
   }
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('Unable to encode the mock frame.'))),
-      'image/png',
-    )
-  })
+  return context.getImageData(0, 0, canvas.width, canvas.height)
+}
+
+const FRAME_HEADER_BYTES = 8
+
+/** Width and height as little-endian u32, then RGBA pixels. See `frame_for` in screenshot.rs. */
+function parseFrame(message: ArrayBuffer): ImageData {
+  const header = new DataView(message, 0, FRAME_HEADER_BYTES)
+  return new ImageData(
+    new Uint8ClampedArray(message, FRAME_HEADER_BYTES),
+    header.getUint32(0, true),
+    header.getUint32(4, true),
+  )
 }
 
 export const screenshotClient = {
@@ -54,12 +61,11 @@ export const screenshotClient = {
   },
 
   /** The frozen image of this overlay's monitor, in physical pixels. */
-  async getFrame(): Promise<Blob> {
+  async getFrame(): Promise<ImageData> {
     if (!isTauriRuntime()) {
       return mockFrame()
     }
-    const bytes = await invoke<ArrayBuffer>('get_screenshot_frame')
-    return new Blob([bytes], { type: 'image/png' })
+    return parseFrame(await invoke<ArrayBuffer>('get_screenshot_frame'))
   },
 
   /** Reveals the overlay window. Call it once the frozen frame is drawn. */
