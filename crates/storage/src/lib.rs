@@ -91,10 +91,17 @@ pub enum StorageError {
     SerializeShortcuts(serde_json::Error),
 }
 
+/// Joins part by part: Windows file dialogs and Explorer reject a path that mixes `\` and `/`.
+fn join_segments(base: PathBuf, relative: &str) -> PathBuf {
+    relative
+        .split('/')
+        .fold(base, |path, segment| path.join(segment))
+}
+
 pub fn expand_home_path(input: &str) -> PathBuf {
     if let Some(stripped) = input.strip_prefix("~/") {
         if let Some(home) = user_home_directory() {
-            return home.join(stripped);
+            return join_segments(home, stripped);
         }
     }
 
@@ -182,7 +189,7 @@ fn app_config_directory_with(get_env: &impl Fn(&str) -> Option<String>) -> PathB
 fn expand_home_path_with(input: &str, get_env: &impl Fn(&str) -> Option<String>) -> PathBuf {
     if let Some(stripped) = input.strip_prefix("~/") {
         if let Some(home) = user_home_directory_with(get_env) {
-            return home.join(stripped);
+            return join_segments(home, stripped);
         }
     }
 
