@@ -16,7 +16,7 @@ Bấm **Print**, kéo chuột chọn một vùng, vẽ chú thích ngay tại ch
    - `Enter` hoặc `Ctrl+C`: copy vào clipboard rồi đóng.
    - `Ctrl+S`: lưu nhanh vào thư mục ảnh rồi đóng.
    - `Ctrl+Shift+S`: chọn nơi lưu. Hủy hộp thoại thì quay lại đúng chỗ đang vẽ.
-   - `Esc`: bỏ nét hoặc chữ đang làm dở, rồi bỏ chọn hình, rồi bỏ vùng chọn, rồi mới đóng.
+   - `Esc`: đóng ngay, không lưu. Riêng khi đang kéo dở hoặc đang gõ chữ thì hủy thao tác đó trước.
 
 ### Ngoài phạm vi bản đầu
 

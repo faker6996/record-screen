@@ -37,11 +37,12 @@
   position: absolute;
   z-index: 1;
   border: 2px dashed color-mix(in srgb, var(--color-accent) 72%, white 10%);
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  /* No fill: it would repaint the whole region on every pointer move. */
   outline: 1px solid color-mix(in srgb, white 28%, transparent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--color-bg-overlay) 26%, transparent),
-    0 0 0 9999px color-mix(in srgb, var(--color-bg-base) 30%, transparent);
+}
+
+.region-selector .crop-shade__tile {
+  background: color-mix(in srgb, var(--color-bg-base) 30%, transparent);
 }
 
 .region-selector__selection-label {

@@ -2,6 +2,7 @@
 @import './foundation/base.css';
 @import './shared/primitives.css';
 @import './shared/combobox.css';
+@import './shared/crop-shade.css';
 @import './blocks/launcher.css';
 @import './blocks/recorder-panel.css';
 @import './blocks/permissions-panel.css';

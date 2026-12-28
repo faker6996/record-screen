@@ -1,5 +1,5 @@
-import { clamp, getAnnotationBounds, rectsOverlap } from './geometry'
-import type { Annotation, BlurAnnotation, Point, Rect } from './types'
+import { clamp, getAnnotationBounds, imageToCssRect, rectsOverlap } from './geometry'
+import type { Annotation, BlurAnnotation, Point, Rect, ViewportScale } from './types'
 
 const ANNOTATION_FONT_FAMILY = '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif'
 
@@ -276,105 +276,95 @@ export function renderAnnotations(
   }
 }
 
+/** Keeps the canvas from being reallocated on every pointer move while a shape grows. */
+const LAYER_GRID_PX = 128
+
+/** Everything the annotation can paint, including strokes, arrow heads, wide glyphs and shadows. */
+function getPaintBounds(annotation: Annotation): Rect {
+  const bounds = getAnnotationBounds(annotation)
+  const pad = 8 + ('strokeWidth' in annotation ? annotation.strokeWidth * 2 : 0)
+  // The regular text bounds assume narrow letters; some scripts need twice as much.
+  const width = annotation.type === 'text' ? bounds.width * 2 : bounds.width
+  return {
+    x: bounds.x - pad,
+    y: bounds.y - pad,
+    width: width + pad * 2,
+    height: bounds.height + pad * 2,
+  }
+}
+
+function paintedArea(annotations: Annotation[], selection: Rect): Rect | null {
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const annotation of annotations) {
+    const bounds = getPaintBounds(annotation)
+    left = Math.min(left, bounds.x)
+    top = Math.min(top, bounds.y)
+    right = Math.max(right, bounds.x + bounds.width)
+    bottom = Math.max(bottom, bounds.y + bounds.height)
+  }
+  const snapDown = (value: number) => Math.floor(value / LAYER_GRID_PX) * LAYER_GRID_PX
+  const snapUp = (value: number) => Math.ceil(value / LAYER_GRID_PX) * LAYER_GRID_PX
+  left = Math.max(Math.round(selection.x), snapDown(left))
+  top = Math.max(Math.round(selection.y), snapDown(top))
+  right = Math.min(Math.round(selection.x + selection.width), snapUp(right))
+  bottom = Math.min(Math.round(selection.y + selection.height), snapUp(bottom))
+  return right > left && bottom > top
+    ? { x: left, y: top, width: right - left, height: bottom - top }
+    : null
+}
+
 export interface PreviewRenderParams {
   sourceImageData: ImageData
   selection: Rect | null
   annotations: Annotation[]
   draft: Annotation | null
   selectedId: string | null
-  scaleX: number
-  scaleY: number
+  scale: ViewportScale
 }
 
-export function renderPreviewStage(
-  ctx: CanvasRenderingContext2D,
-  params: PreviewRenderParams,
+/**
+ * Draws the annotations of the crop. The canvas covers only the part they paint: the cost of
+ * showing a canvas grows with its size, and a desktop-wide one cannot follow the pointer.
+ */
+export function renderAnnotationLayer(
+  canvas: HTMLCanvasElement,
+  { sourceImageData, selection, annotations, draft, selectedId, scale }: PreviewRenderParams,
 ) {
-  const {
-    sourceImageData,
-    selection,
-    annotations,
-    draft,
-    selectedId,
-    scaleX,
-    scaleY,
-  } = params
-  const width = sourceImageData.width
-  const height = sourceImageData.height
-
-  ctx.clearRect(0, 0, width, height)
-
-  // Dim outside the selection (or the whole screen before selecting).
-  ctx.save()
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)'
-  if (!selection) {
-    ctx.fillRect(0, 0, width, height)
-    ctx.restore()
+  const visible = draft ? [...annotations, draft] : annotations
+  const area = selection && paintedArea(visible, selection)
+  canvas.hidden = !area
+  const ctx = canvas.getContext('2d')
+  if (!selection || !area || !ctx) {
     return
   }
 
-  ctx.beginPath()
-  ctx.rect(0, 0, width, height)
-  ctx.rect(selection.x, selection.y, selection.width, selection.height)
-  ctx.fill('evenodd')
-  ctx.restore()
+  if (canvas.width !== area.width || canvas.height !== area.height) {
+    canvas.width = area.width
+    canvas.height = area.height
+  } else {
+    ctx.clearRect(0, 0, area.width, area.height)
+  }
+  const cssArea = imageToCssRect(area, scale)
+  canvas.style.left = `${cssArea.x}px`
+  canvas.style.top = `${cssArea.y}px`
+  canvas.style.width = `${cssArea.width}px`
+  canvas.style.height = `${cssArea.height}px`
 
-  // Clip annotations strictly to the selection region.
   ctx.save()
-  ctx.beginPath()
-  ctx.rect(selection.x, selection.y, selection.width, selection.height)
-  ctx.clip()
+  ctx.translate(-area.x, -area.y)
   renderAnnotations(ctx, sourceImageData, annotations, selection, draft)
 
-  if (selectedId) {
-    const selected = annotations.find((item) => item.id === selectedId)
-    if (selected) {
-      const bounds = getAnnotationBounds(selected)
-      const stroke = Math.max(1.5, scaleX * 1.5)
-      ctx.save()
-      ctx.strokeStyle = '#3b82f6'
-      ctx.lineWidth = stroke
-      ctx.setLineDash([stroke * 4, stroke * 3])
-      ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height)
-      ctx.restore()
-    }
-  }
-  ctx.restore()
-
-  // Crisp selection border + 8 resize handles.
-  const borderWidth = Math.max(1.5, ((scaleX + scaleY) / 2) * 1.5)
-  ctx.save()
-  ctx.strokeStyle = '#ffffff'
-  ctx.lineWidth = borderWidth
-  ctx.strokeRect(
-    selection.x + borderWidth / 2,
-    selection.y + borderWidth / 2,
-    Math.max(0, selection.width - borderWidth),
-    Math.max(0, selection.height - borderWidth),
-  )
-
-  const handleRadius = Math.max(4.5, ((scaleX + scaleY) / 2) * 5)
-  const cx = selection.x + selection.width / 2
-  const cy = selection.y + selection.height / 2
-  const handles: Point[] = [
-    { x: selection.x, y: selection.y },
-    { x: cx, y: selection.y },
-    { x: selection.x + selection.width, y: selection.y },
-    { x: selection.x + selection.width, y: cy },
-    { x: selection.x + selection.width, y: selection.y + selection.height },
-    { x: cx, y: selection.y + selection.height },
-    { x: selection.x, y: selection.y + selection.height },
-    { x: selection.x, y: cy },
-  ]
-
-  ctx.fillStyle = '#ffffff'
-  ctx.strokeStyle = '#111827'
-  ctx.lineWidth = Math.max(1, ((scaleX + scaleY) / 2) * 1.25)
-  for (const pt of handles) {
-    ctx.beginPath()
-    ctx.arc(pt.x, pt.y, handleRadius, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.stroke()
+  const selected = selectedId && annotations.find((item) => item.id === selectedId)
+  if (selected) {
+    const bounds = getAnnotationBounds(selected)
+    const stroke = Math.max(1.5, scale.scaleX * 1.5)
+    ctx.strokeStyle = '#3b82f6'
+    ctx.lineWidth = stroke
+    ctx.setLineDash([stroke * 4, stroke * 3])
+    ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height)
   }
   ctx.restore()
 }

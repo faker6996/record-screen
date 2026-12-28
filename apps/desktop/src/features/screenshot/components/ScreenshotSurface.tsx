@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { screenshotClient, type ScreenshotSaveMode } from '../../../services/screenshot-client'
+import { CropFrame } from '../model/crop-frame'
 import {
   MIN_DRAG_CSS_PX,
   annotationScale,
@@ -32,7 +33,7 @@ import {
 import { historyReducer, initialHistoryState } from '../model/history'
 import { hitTestAnnotations } from '../model/hit-test'
 import { loadScreenshotPrefs, saveScreenshotPrefs } from '../model/preferences'
-import { exportSelectionToPng, renderPreviewStage } from '../model/renderer'
+import { exportSelectionToPng, renderAnnotationLayer } from '../model/renderer'
 import {
   fontSizeForStroke,
   stepRadiusForStroke,
@@ -233,7 +234,10 @@ export function ScreenshotSurface() {
   const [actionError, setActionError] = useState<string | null>(null)
 
   const frameCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const stageCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const annotationCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const cropFrameRootRef = useRef<HTMLDivElement | null>(null)
+  const cropFrameRef = useRef<CropFrame | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
   const badgeRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const isComposingRef = useRef(false)
@@ -342,18 +346,9 @@ export function ScreenshotSurface() {
       history: currentHistory,
       scale: currentScale,
     } = stateRef.current
-    const canvas = stageCanvasRef.current
-    if (!currentFrame || !canvas) {
-      return
-    }
-
-    if (canvas.width !== currentFrame.width || canvas.height !== currentFrame.height) {
-      canvas.width = currentFrame.width
-      canvas.height = currentFrame.height
-    }
-
-    const ctx = canvas.getContext('2d')
-    if (!ctx) {
+    const canvas = annotationCanvasRef.current
+    const cropFrameRoot = cropFrameRootRef.current
+    if (!currentFrame || !canvas || !cropFrameRoot) {
       return
     }
 
@@ -379,14 +374,20 @@ export function ScreenshotSurface() {
       }
     }
 
-    renderPreviewStage(ctx, {
+    const { viewportWidth, viewportHeight } = currentScale
+    let cropFrame = cropFrameRef.current
+    if (!cropFrame?.covers(viewportWidth, viewportHeight)) {
+      cropFrame = new CropFrame(cropFrameRoot, viewportWidth, viewportHeight)
+      cropFrameRef.current = cropFrame
+    }
+    cropFrame.update(effectiveSelection && imageToCssRect(effectiveSelection, currentScale))
+    renderAnnotationLayer(canvas, {
       sourceImageData: currentFrame,
       selection: effectiveSelection,
       annotations: effectiveAnnotations,
       draft: effectiveDraft,
       selectedId: currentHistory.selectedId,
-      scaleX: currentScale.scaleX,
-      scaleY: currentScale.scaleY,
+      scale: currentScale,
     })
 
     const badge = badgeRef.current
@@ -655,14 +656,6 @@ export function ScreenshotSurface() {
           scheduleRender()
           return
         }
-        if (stateRef.current.history.selectedId !== null) {
-          dispatch({ type: 'SELECT_ANNOTATION', id: null })
-          return
-        }
-        if (stateRef.current.history.present.selection !== null) {
-          dispatch({ type: 'CLEAR_SELECTION' })
-          return
-        }
         void handleCancel()
         return
       }
@@ -764,22 +757,22 @@ export function ScreenshotSurface() {
   }, [handleCancel, runExportAction, scheduleRender])
 
   const updateHoverCursor = useCallback((clientX: number, clientY: number) => {
-    const canvas = stageCanvasRef.current
-    if (!canvas) {
+    const stage = stageRef.current
+    if (!stage) {
       return
     }
     const { history: currentHistory, scale: currentScale, tool: currentTool } =
       stateRef.current
     const selection = currentHistory.present.selection
     if (!selection) {
-      canvas.style.cursor = 'crosshair'
+      stage.style.cursor = 'crosshair'
       return
     }
 
     const cssRect = imageToCssRect(selection, currentScale)
     const handle = detectResizeHandle({ x: clientX, y: clientY }, cssRect)
     if (handle) {
-      canvas.style.cursor = cursorForHandle(handle)
+      stage.style.cursor = cursorForHandle(handle)
       return
     }
 
@@ -791,20 +784,20 @@ export function ScreenshotSurface() {
           imgPoint,
           8 * ((currentScale.scaleX + currentScale.scaleY) / 2),
         )
-        canvas.style.cursor = hit ? 'move' : 'grab'
+        stage.style.cursor = hit ? 'move' : 'grab'
       } else if (currentTool === 'text') {
-        canvas.style.cursor = 'text'
+        stage.style.cursor = 'text'
       } else {
-        canvas.style.cursor = 'crosshair'
+        stage.style.cursor = 'crosshair'
       }
       return
     }
 
-    canvas.style.cursor = 'crosshair'
+    stage.style.cursor = 'crosshair'
   }, [])
 
   const handlePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0 || submittingRef.current) {
         return
       }
@@ -942,7 +935,7 @@ export function ScreenshotSurface() {
   )
 
   const updateDrag = useCallback(
-    (activeDrag: ActiveDrag, event: ReactPointerEvent<HTMLCanvasElement>) => {
+    (activeDrag: ActiveDrag, event: ReactPointerEvent<HTMLDivElement>) => {
       const {
         frame: currentFrame,
         scale: currentScale,
@@ -1028,7 +1021,7 @@ export function ScreenshotSurface() {
   )
 
   const handlePointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    (event: ReactPointerEvent<HTMLDivElement>) => {
       if (dragRef.current) {
         updateDrag(dragRef.current, event)
       } else {
@@ -1039,7 +1032,7 @@ export function ScreenshotSurface() {
   )
 
   const handlePointerUp = useCallback(
-    (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId)
       }
@@ -1149,7 +1142,14 @@ export function ScreenshotSurface() {
         aria-hidden="true"
       />
       <canvas
-        ref={stageCanvasRef}
+        ref={annotationCanvasRef}
+        className="screenshot__annotations"
+        aria-hidden="true"
+        hidden
+      />
+      <div ref={cropFrameRootRef} aria-hidden="true" />
+      <div
+        ref={stageRef}
         className="screenshot__stage"
         data-testid="screenshot-stage"
         onPointerDown={handlePointerDown}

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { CropShade } from '../../../components/crop-shade'
 import { desktopClient } from '../../../services/desktop-client'
 import type { RegionSelectorSurfaceContext } from '../../../app/surfaces'
 
@@ -190,6 +191,8 @@ export function RegionSelectorSurface() {
   )
   const [isSaving, setIsSaving] = useState(false)
   const [hoverHandle, setHoverHandle] = useState<ResizeHandle | 'move' | null>(null)
+  const shadeRootRef = useRef<HTMLDivElement | null>(null)
+  const shadeRef = useRef<CropShade | null>(null)
 
   useEffect(() => {
     const sync = () => {
@@ -271,6 +274,21 @@ export function RegionSelectorSurface() {
       setIsSaving(false)
     }
   }
+
+  useLayoutEffect(() => {
+    const root = shadeRootRef.current
+    if (!root || !selectionRect) {
+      return
+    }
+    const { innerWidth, innerHeight } = window
+    let shade = shadeRef.current
+    if (shade?.width !== innerWidth || shade.height !== innerHeight) {
+      shade = new CropShade(root, innerWidth, innerHeight)
+      shadeRef.current = shade
+    }
+    const { left, top, width, height } = selectionRect
+    shade.update(left, top, left + width, top + height)
+  }, [context, selectionRect])
 
   const activeDisplay = context.displays?.[0]
 
@@ -406,6 +424,7 @@ export function RegionSelectorSurface() {
         setDragMode(null)
       }}
     >
+      <div ref={shadeRootRef} aria-hidden="true" hidden={!selectionRect} />
       <div
         className="region-selector__copy"
         style={{ left: (activeDisplay?.x ?? 0) + 20, top: (activeDisplay?.y ?? 0) + 20 }}

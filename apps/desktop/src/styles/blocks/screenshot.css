@@ -25,6 +25,29 @@
   pointer-events: none;
 }
 
+.screenshot__annotations,
+.screenshot__edge,
+.screenshot__handle {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Fixed colours: these sit on the captured screen, not on the theme. */
+.screenshot .crop-shade__tile {
+  background: rgb(0 0 0 / 45%);
+}
+
+.screenshot__edge {
+  background: #fff;
+}
+
+.screenshot__handle {
+  box-sizing: border-box;
+  border: 1px solid #111827;
+  border-radius: 50%;
+  background: #fff;
+}
+
 .screenshot__stage {
   cursor: crosshair;
   touch-action: none;

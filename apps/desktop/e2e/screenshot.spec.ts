@@ -213,7 +213,7 @@ test.describe('screenshot annotation editor', () => {
     expect(rectPixel[1]).toBeLessThan(90)
   })
 
-  test('typing letters in text tool does not switch tools and Escape steps back one level at a time', async ({
+  test('typing letters in text tool does not switch tools and Escape cancels the text, then closes at once', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -253,19 +253,7 @@ test.describe('screenshot annotation editor', () => {
     await page.keyboard.press('v')
     await page.mouse.click(180, 140)
 
-    // Escape 2: deselects the shape; selection and toolbar still remain.
-    await page.keyboard.press('Escape')
-    await expect(page.getByTestId('screenshot-toolbar')).toBeVisible()
-
-    // Escape 3: clears the selection (hides toolbar), does NOT cancel the session yet.
-    await page.keyboard.press('Escape')
-    await expect(page.getByTestId('screenshot-toolbar')).toHaveCount(0)
-    const afterClear = await page.evaluate(
-      () => window.__RECORD_SCREEN_SCREENSHOT_RESULT__,
-    )
-    expect(afterClear).toBeUndefined()
-
-    // Escape 4: cancels the screenshot session.
+    // Escape 2: closes at once, even with a region and a selected shape.
     await page.keyboard.press('Escape')
     const canceled = await decodeExportedResult(page)
     expect(canceled.action).toBe('cancel')

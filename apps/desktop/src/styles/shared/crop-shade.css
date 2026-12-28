@@ -1,0 +1,11 @@
+/* One layer for all tiles instead of one each. */
+.crop-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.crop-shade__tile {
+  position: absolute;
+}

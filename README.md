@@ -53,7 +53,7 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 | <kbd>Enter</kbd> or <kbd>Ctrl/Cmd</kbd> + <kbd>C</kbd> | Copy to the clipboard |
 | <kbd>Ctrl/Cmd</kbd> + <kbd>S</kbd> | Save to `~/Pictures/Record Screen` |
 | <kbd>Ctrl/Cmd</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Choose where to save |
-| <kbd>Esc</kbd> | Step back, then close |
+| <kbd>Esc</kbd> | Close without saving (while typing: cancel the text first) |
 
 <details>
 <summary><b>Drawing tools and their keys</b></summary>

@@ -14,7 +14,6 @@ export interface HistoryState {
 
 export type HistoryAction =
   | { type: 'SET_SELECTION'; selection: Rect }
-  | { type: 'CLEAR_SELECTION' }
   | { type: 'ADD_ANNOTATION'; annotation: Annotation }
   | { type: 'MOVE_ANNOTATION'; id: string; annotation: Annotation }
   | { type: 'DELETE_ANNOTATION'; id: string }
@@ -45,17 +44,6 @@ export function historyReducer(
           ...state.present,
           selection: action.selection,
         },
-      }
-    }
-
-    case 'CLEAR_SELECTION': {
-      if (!state.present.selection) {
-        return state
-      }
-      return {
-        ...state,
-        present: { ...state.present, selection: null },
-        selectedId: null,
       }
     }
 
