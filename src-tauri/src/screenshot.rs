@@ -147,6 +147,10 @@ pub(crate) fn is_overlay_label(label: &str) -> bool {
     label.starts_with(WINDOW_LABEL_PREFIX)
 }
 
+pub(crate) fn is_active(app: &AppHandle) -> bool {
+    state(app).lock().is_some()
+}
+
 /// Starts a session in the background. Does nothing but refocus when one is already open.
 pub(crate) fn start(app: &AppHandle, trigger: Trigger) {
     let app = app.clone();
@@ -196,7 +200,7 @@ pub(crate) fn request_access(app: &AppHandle) -> Result<(), ScreenshotError> {
     // Holding a session keeps the shortcut from asking a second time.
     let id = state(app).begin(false).ok_or(ScreenshotError::Cancelled)?;
     let was_visible = is_launcher_visible(app);
-    let _ = window::focus_launcher(app);
+    let _ = window::open_launcher(app);
     wait_for_launcher_focus(app);
     let result = desktop_span::monitor_areas(app)
         .map_err(|error| ScreenshotError::Capture(error.to_string()))

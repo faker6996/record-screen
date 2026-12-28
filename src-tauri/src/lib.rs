@@ -18,7 +18,7 @@ mod tray;
 mod window;
 
 use std::str::FromStr;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use app_core::{AppCore, RecorderSnapshot};
 use shortcuts::{ShortcutAction, ShortcutBinding};
@@ -35,6 +35,14 @@ pub struct AppState {
     finalization: recording::FinalizationGate,
     mic_check: Mutex<Option<mic_check::MicCheckProcess>>,
     shortcut_issues: Mutex<Vec<ShortcutIssue>>,
+    launcher_errors: Mutex<LauncherErrors>,
+}
+
+/// Keeps the last error for a launcher that is still loading, or not open at all.
+#[derive(Default)]
+pub(crate) struct LauncherErrors {
+    is_listening: bool,
+    missed: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -64,7 +72,33 @@ pub(crate) fn emit_recorder_state(app: &AppHandle, snapshot: &RecorderSnapshot) 
 
 pub(crate) fn emit_runtime_error(app: &AppHandle, message: &str) {
     runtime_log::log_runtime_error(message);
+    let state = app.state::<AppState>();
+    let mut errors = state
+        .launcher_errors
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if !errors.is_listening {
+        errors.missed = Some(message.to_string());
+    }
     let _ = app.emit("recorder://runtime-error", message.to_string());
+}
+
+/// The launcher calls this once it listens for errors.
+pub(crate) fn take_missed_error(app: &AppHandle) -> Option<String> {
+    let state = app.state::<AppState>();
+    let mut errors = state
+        .launcher_errors
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    errors.is_listening = true;
+    errors.missed.take()
+}
+
+pub(crate) fn launcher_closed(app: &AppHandle) {
+    *app.state::<AppState>()
+        .launcher_errors
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = LauncherErrors::default();
 }
 
 pub(crate) fn emit_recent_sessions_refresh_request(app: &AppHandle) {
@@ -310,6 +344,7 @@ pub fn run() {
             finalization: recording::FinalizationGate::default(),
             mic_check: Mutex::new(None),
             shortcut_issues: Mutex::new(Vec::new()),
+            launcher_errors: Mutex::new(LauncherErrors::default()),
         })
         .manage(screenshot::ScreenshotState::default())
         // Must stay the first plugin: a second launch hands over its arguments and exits here.
@@ -346,13 +381,13 @@ pub fn run() {
                 eprintln!("failed to register global shortcuts during startup: {error}");
             }
             tray::create(app.handle())?;
-            // The launcher window starts hidden, see `tauri.conf.json`.
+            // `tauri.conf.json` describes the launcher, but it is only created when needed.
             if std::env::args().any(|arg| arg == screenshot::CLI_FLAG) {
                 screenshot::start(app.handle(), screenshot::Trigger::Global);
             } else if !std::env::args().any(|arg| arg == launch_on_login::BACKGROUND_FLAG) {
-                window::focus_launcher(app.handle())?;
+                window::open_launcher(app.handle())?;
             }
-            window::schedule_hud_window_prewarm(app.handle());
+            window::release_windows_when_idle(app.handle());
             schedule_macos_composite_selftest(app.handle());
             Ok(())
         })
@@ -416,6 +451,7 @@ pub fn run() {
             commands::settings::update_output_directory,
             commands::settings::update_quality_preset,
             commands::window::focus_launcher,
+            commands::window::take_missed_error,
             commands::window::hide_hud,
             commands::window::hide_region_selector,
             commands::window::hide_target_preview,
@@ -428,7 +464,12 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let RunEvent::ExitRequested { code, api, .. } = event {
-                if recording::finalize_active_recording_before_exit(app, code.unwrap_or(0))
+                // Without a code, the last window has closed. The app stays in the tray.
+                let Some(code) = code else {
+                    api.prevent_exit();
+                    return;
+                };
+                if recording::finalize_active_recording_before_exit(app, code)
                     == recording::ExitDecision::Deferred
                 {
                     api.prevent_exit();

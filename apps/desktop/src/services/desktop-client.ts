@@ -882,6 +882,11 @@ export const desktopClient = {
     const unlisten = await listen<string>('recorder://runtime-error', (event) => {
       listener(event.payload)
     })
+    // The launcher may have been opened because of an error.
+    const missedError = await invoke<string | null>('take_missed_error')
+    if (missedError) {
+      listener(missedError)
+    }
     return unlisten
   },
   async subscribeHudShown(listener: () => void) {

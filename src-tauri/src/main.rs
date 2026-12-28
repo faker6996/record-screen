@@ -24,7 +24,22 @@ fn configure_linux_webkit_environment() {
     }
 }
 
+/// Makes glibc give freed screen frames back to the system. By default it learns from the first
+/// 8 MB frame to keep such blocks, and the app grows with every screenshot.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn return_freed_memory() {
+    const LIMIT: libc::c_int = 128 * 1024;
+    // SAFETY: called in main() before any other thread starts.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, LIMIT);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, LIMIT);
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
 fn main() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    return_freed_memory();
     #[cfg(target_os = "linux")]
     configure_linux_webkit_environment();
 
