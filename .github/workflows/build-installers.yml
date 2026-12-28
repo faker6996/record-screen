@@ -21,11 +21,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS DMG
-            platform: macos-latest
-            build_args: "--bundles dmg --target universal-apple-darwin --ci --no-sign"
-            artifact_name: record-screen-macos-dmg
-            artifact_path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
           - name: Windows Setup EXE
             platform: windows-latest
             build_args: "--bundles nsis --ci --no-sign"
@@ -54,14 +49,7 @@ jobs:
           cache: npm
 
       - name: Install Rust stable
-        if: matrix.platform != 'macos-latest'
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Install Rust stable with universal Apple targets
-        if: matrix.platform == 'macos-latest'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Restore Rust cache
         uses: swatinem/rust-cache@v2
@@ -82,6 +70,42 @@ jobs:
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
+
+  # Separate from the matrix because macOS runners are sometimes unavailable: a release must not wait
+  # for them. `attach-macos` adds the DMG to the release once it is built.
+  build-macos:
+    name: macOS DMG
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install Rust stable with universal Apple targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Restore Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build installer
+        run: npm run build -- --bundles dmg --target universal-apple-darwin --ci --no-sign
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: record-screen-macos-dmg
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   tag-version:
@@ -173,12 +197,6 @@ jobs:
       - tag-version
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.tag != ''
     steps:
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v6
-        with:
-          name: record-screen-macos-dmg
-          path: release-assets/macos
-
       - name: Download Windows artifact
         uses: actions/download-artifact@v6
         with:
@@ -221,7 +239,6 @@ jobs:
         run: |
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" \
-              release-assets/macos/* \
               release-assets/windows/* \
               release-assets/linux/* \
               release-assets/SHA256SUMS.txt \
@@ -230,19 +247,47 @@ jobs:
           fi
 
           gh release create "$TAG_NAME" \
-            release-assets/macos/* \
             release-assets/windows/* \
             release-assets/linux/* \
             release-assets/SHA256SUMS.txt \
             --title "Record Screen $TAG_NAME" \
             --generate-notes
 
+  attach-macos:
+    name: Attach macOS DMG to the release
+    runs-on: ubuntu-22.04
+    needs:
+      - build-macos
+      - publish-release
+      - tag-version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.tag != ''
+    steps:
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: record-screen-macos-dmg
+          path: release-assets/macos
+
+      - name: Upload DMG and extend checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ needs.tag-version.outputs.tag }}
+        run: |
+          gh release download "$TAG_NAME" --pattern SHA256SUMS.txt --dir release-assets
+          sha256sum release-assets/macos/* >> release-assets/SHA256SUMS.txt
+          cat release-assets/SHA256SUMS.txt
+          gh release upload "$TAG_NAME" \
+            release-assets/macos/* \
+            release-assets/SHA256SUMS.txt \
+            --clobber
+
   publish-homebrew-tap:
     name: Publish Homebrew tap
     runs-on: ubuntu-22.04
     needs:
-      - build-installers
-      - publish-release
+      - attach-macos
       - tag-version
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.tag != ''
     steps:
