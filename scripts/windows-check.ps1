@@ -92,9 +92,10 @@ $exe = Install $Setup; Ok 'installs' ([bool]$exe) $exe
 [U]::WatchConsoles(); $p = Start-Process $exe -PassThru
 Ok 'launcher opens' ([bool](Await { Launcher } 20)); Start-Sleep 7; $seen = [U]::StopWatching()
 Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | '); Snap '02-first-start'; Say (Titles)
-[U]::Keys($ENTER); Start-Sleep 3; Snap '03-after-save'
+# A window started by a script does not get the focus, so press Save with the mouse.
+[U]::Drag(725, 490, 725, 490); Start-Sleep 4; Snap '03-after-save'
 $j = Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json
-Ok 'dialog answered with Enter' ($j.welcomeCompleted -and $j.launchOnLogin)
+Ok 'dialog saved' ($j.welcomeCompleted -and $j.launchOnLogin)
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').RecordScreenDesktop
 Ok 'starts at login' ($run -like '*record-screen-desktop.exe" --background') $run
 

@@ -29,6 +29,7 @@ jobs:
           $ProgressPreference = "SilentlyContinue"
           $setup = (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName
           Invoke-WebRequest -UseBasicParsing https://github.com/faker6996/record-screen/releases/download/v0.1.42/Record.Screen_0.1.42_x64-setup.exe -OutFile $env:TEMP\released.exe
+          Remove-Item -Recurse -Force windows-check-results -ErrorAction SilentlyContinue
           ./scripts/windows-check.ps1 -Setup $setup -Released $env:TEMP\released.exe -Out windows-check-results
       # The results go onto this branch because artifacts need a login to download.
       - name: Commit the results
