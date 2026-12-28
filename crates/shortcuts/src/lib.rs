@@ -7,14 +7,16 @@ pub enum ShortcutAction {
     PauseRecording,
     OpenLauncher,
     ToggleMicrophone,
+    TakeScreenshot,
 }
 
 impl ShortcutAction {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::ToggleRecording,
         Self::PauseRecording,
         Self::OpenLauncher,
         Self::ToggleMicrophone,
+        Self::TakeScreenshot,
     ];
 
     pub fn label(self) -> &'static str {
@@ -23,6 +25,7 @@ impl ShortcutAction {
             Self::PauseRecording => "Pause / resume recording",
             Self::OpenLauncher => "Open launcher",
             Self::ToggleMicrophone => "Mute / unmute microphone",
+            Self::TakeScreenshot => "Take screenshot",
         }
     }
 
@@ -31,7 +34,10 @@ impl ShortcutAction {
             Self::ToggleRecording => "Instantly begin or finalize the current recording session.",
             Self::PauseRecording => "Freeze capture without losing the current session.",
             Self::OpenLauncher => "Bring the command launcher back into focus from anywhere.",
-            Self::ToggleMicrophone => "Flip the microphone state while keeping the session alive.",
+            Self::ToggleMicrophone => "Mute or unmute the microphone before a recording starts.",
+            Self::TakeScreenshot => {
+                "Freeze the screen, drag a region, then annotate, copy, or save it."
+            }
         }
     }
 
@@ -41,6 +47,9 @@ impl ShortcutAction {
             Self::PauseRecording => "CmdOrCtrl+Shift+P",
             Self::OpenLauncher => "CmdOrCtrl+Shift+L",
             Self::ToggleMicrophone => "CmdOrCtrl+Shift+M",
+            // Most Mac keyboards have no Print key.
+            Self::TakeScreenshot if cfg!(target_os = "macos") => "CmdOrCtrl+Shift+2",
+            Self::TakeScreenshot => "Print",
         }
     }
 }

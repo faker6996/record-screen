@@ -3,6 +3,7 @@ use shortcuts::{ShortcutAction, ShortcutBinding, default_shortcuts};
 use std::{
     env, fs,
     fs::OpenOptions,
+    io::Write,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -12,6 +13,7 @@ use thiserror::Error;
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub output_directory: String,
+    pub screenshot_directory: String,
     pub quality_preset: String,
     pub mic_enabled: bool,
     pub system_audio_enabled: bool,
@@ -34,6 +36,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             output_directory: "~/Movies/Record Screen".to_string(),
+            screenshot_directory: "~/Pictures/Record Screen".to_string(),
             quality_preset: "1080p / 30 fps".to_string(),
             mic_enabled: true,
             system_audio_enabled: false,
@@ -60,6 +63,8 @@ pub enum StorageError {
     CreateDirectory(#[from] std::io::Error),
     #[error("failed to validate recording output path: {0}")]
     ValidateOutputPath(std::io::Error),
+    #[error("failed to save the screenshot: {0}")]
+    WriteScreenshot(std::io::Error),
     #[error("failed to create app config directory: {0}")]
     CreateConfigDirectory(std::io::Error),
     #[error("failed to read app settings: {0}")]
@@ -261,6 +266,39 @@ pub fn next_recording_path(input: &str) -> Result<PathBuf, StorageError> {
     Ok(directory.join(format!("recording-{timestamp}.mp4")))
 }
 
+/// Suggests a screenshot path that does not exist yet.
+pub fn next_screenshot_path(input: &str) -> Result<PathBuf, StorageError> {
+    let directory = ensure_output_directory(input)?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    Ok((1..)
+        .map(|attempt| match attempt {
+            1 => directory.join(format!("screenshot-{timestamp}.png")),
+            _ => directory.join(format!("screenshot-{timestamp}-{attempt}.png")),
+        })
+        .find(|path| !path.exists())
+        .expect("an unbounded range always yields an unused name"))
+}
+
+/// Writes a new screenshot file without ever replacing an existing one.
+pub fn write_new_screenshot(input: &str, png: &[u8]) -> Result<PathBuf, StorageError> {
+    let path = next_screenshot_path(input)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(StorageError::WriteScreenshot)?;
+    if let Err(error) = file.write_all(png) {
+        drop(file);
+        let _ = fs::remove_file(&path);
+        return Err(StorageError::WriteScreenshot(error));
+    }
+    Ok(path)
+}
+
 pub fn validate_recording_output_path(path: &Path) -> Result<(), StorageError> {
     let directory = path.parent().map(Path::to_path_buf).ok_or_else(|| {
         StorageError::ValidateOutputPath(std::io::Error::other("missing output directory"))
@@ -313,6 +351,23 @@ mod tests {
     #[test]
     fn default_launch_on_login_is_disabled() {
         assert!(!AppSettings::default().launch_on_login);
+    }
+
+    #[test]
+    fn screenshots_saved_in_the_same_second_do_not_overwrite_each_other() {
+        let directory = std::env::temp_dir().join(format!(
+            "record-screen-storage-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let input = directory.display().to_string();
+        let first = super::write_new_screenshot(&input, b"one").expect("first save");
+        let second = super::write_new_screenshot(&input, b"two").expect("second save");
+
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(&first).expect("read first"), b"one");
+        assert_eq!(std::fs::read(&second).expect("read second"), b"two");
+        std::fs::remove_dir_all(&directory).expect("clean up");
     }
 
     #[test]

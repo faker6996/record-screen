@@ -23,6 +23,7 @@ export interface MicCheckSnapshot {
 
 export interface AppSettings {
   outputDirectory: string
+  screenshotDirectory: string
   qualityPreset: string
   micEnabled: boolean
   systemAudioEnabled: boolean
@@ -93,6 +94,7 @@ export type ShortcutAction =
   | 'pauseRecording'
   | 'openLauncher'
   | 'toggleMicrophone'
+  | 'takeScreenshot'
 
 export interface ShortcutBinding {
   action: ShortcutAction
@@ -100,6 +102,12 @@ export interface ShortcutBinding {
   accelerator: string
   enabled: boolean
   description: string
+}
+
+/** A shortcut the system refused, usually because another program owns the keys. */
+export interface ShortcutIssue {
+  action: ShortcutAction
+  message: string
 }
 
 export interface BootstrapSnapshot {

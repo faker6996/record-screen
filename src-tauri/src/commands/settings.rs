@@ -335,7 +335,9 @@ pub async fn pick_output_directory(app: AppHandle) -> Result<Option<AppSettings>
             core.settings().output_directory
         };
 
-        let Some(chosen_directory) = open_directory_picker(&current_directory)? else {
+        let Some(chosen_directory) =
+            open_directory_picker(&current_directory, "Choose output folder")?
+        else {
             return Ok(None);
         };
 
@@ -358,6 +360,27 @@ pub async fn pick_output_directory(app: AppHandle) -> Result<Option<AppSettings>
     .map_err(|error| format!("output directory picker task failed: {error}"))?
 }
 
+#[tauri::command]
+pub async fn pick_screenshot_directory(app: AppHandle) -> Result<Option<AppSettings>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let current_directory =
+            crate::with_core(&app, |core| core.settings().screenshot_directory)?;
+        let Some(chosen_directory) =
+            open_directory_picker(&current_directory, "Choose screenshot folder")?
+        else {
+            return Ok(None);
+        };
+
+        let directory = normalize_output_directory(&chosen_directory);
+        let settings =
+            crate::with_core(&app, |core| core.update_screenshot_directory(directory))?;
+        persist_settings(&app)?;
+        Ok(Some(settings))
+    })
+    .await
+    .map_err(|error| format!("screenshot directory picker task failed: {error}"))?
+}
+
 fn normalize_output_directory(directory: &Path) -> String {
     let display = directory.display().to_string();
 
@@ -370,7 +393,10 @@ fn normalize_output_directory(directory: &Path) -> String {
     display
 }
 
-fn open_directory_picker(current_directory: &str) -> Result<Option<PathBuf>, String> {
+fn open_directory_picker(
+    current_directory: &str,
+    title: &str,
+) -> Result<Option<PathBuf>, String> {
     let starting_directory = expand_home_path(current_directory);
 
     #[cfg(target_os = "linux")]
@@ -382,7 +408,7 @@ fn open_directory_picker(current_directory: &str) -> Result<Option<PathBuf>, Str
                 .args([
                     "--file-selection",
                     "--directory",
-                    "--title=Choose output folder",
+                    &format!("--title={title}"),
                     "--filename",
                     &start,
                 ])
@@ -423,7 +449,7 @@ fn open_directory_picker(current_directory: &str) -> Result<Option<PathBuf>, Str
     #[cfg(target_os = "macos")]
     {
         let script = format!(
-            "POSIX path of (choose folder with prompt \"Choose output folder\" default location POSIX file \"{}\")",
+            "POSIX path of (choose folder with prompt \"{title}\" default location POSIX file \"{}\")",
             escape_applescript_path(&starting_directory)
         );
         let output = Command::new("osascript")
@@ -446,7 +472,7 @@ fn open_directory_picker(current_directory: &str) -> Result<Option<PathBuf>, Str
     {
         let script = format!(
             "$dialog = New-Object System.Windows.Forms.FolderBrowserDialog; \
-             $dialog.Description = 'Choose output folder'; \
+             $dialog.Description = '{title}'; \
              $dialog.SelectedPath = '{}'; \
              if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ \
                Write-Output $dialog.SelectedPath \

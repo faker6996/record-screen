@@ -1,0 +1,489 @@
+//! Screenshot sessions: freeze every monitor, show one annotation overlay per monitor, then copy
+//! or save the image the overlay exports.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use screenshot::{MonitorArea, ScreenshotError};
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
+
+use crate::{
+    commands::library,
+    emit_runtime_error, runtime_log,
+    window::{self, surface_initialization_script},
+    with_core,
+};
+
+pub(crate) const CLI_FLAG: &str = "--screenshot";
+const WINDOW_LABEL_PREFIX: &str = "screenshot-";
+/// Time for the window manager to repaint what was behind the launcher.
+const LAUNCHER_HIDE_DELAY: Duration = Duration::from_millis(250);
+/// An overlay that never draws would leave an invisible session blocking the shortcut.
+const OVERLAY_READY_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Trigger {
+    /// The launcher hides itself first so it does not cover what the user wants to capture.
+    Launcher,
+    Global,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveMode {
+    Quick,
+    Dialog,
+}
+
+#[derive(Default)]
+pub(crate) struct ScreenshotState {
+    session: Mutex<Option<Session>>,
+    next_id: AtomicU64,
+}
+
+struct Session {
+    id: u64,
+    frames: HashMap<String, Arc<Vec<u8>>>,
+    focus_label: Option<String>,
+    has_visible_overlay: bool,
+    restore_launcher: bool,
+}
+
+impl ScreenshotState {
+    fn lock(&self) -> MutexGuard<'_, Option<Session>> {
+        self.session.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Returns `None` when a session is already open.
+    fn begin(&self, restore_launcher: bool) -> Option<u64> {
+        let mut session = self.lock();
+        if session.is_some() {
+            return None;
+        }
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        *session = Some(Session {
+            id,
+            frames: HashMap::new(),
+            focus_label: None,
+            has_visible_overlay: false,
+            restore_launcher,
+        });
+        Some(id)
+    }
+
+    fn take(&self, id: u64) -> Option<Session> {
+        let mut session = self.lock();
+        if session.as_ref().is_some_and(|current| current.id == id) {
+            session.take()
+        } else {
+            None
+        }
+    }
+
+    fn session_of(&self, label: &str) -> Result<u64, String> {
+        self.lock()
+            .as_ref()
+            .filter(|session| session.frames.contains_key(label))
+            .map(|session| session.id)
+            .ok_or_else(|| "This screenshot session is no longer open.".to_string())
+    }
+}
+
+fn state(app: &AppHandle) -> tauri::State<'_, ScreenshotState> {
+    app.state::<ScreenshotState>()
+}
+
+pub(crate) fn is_overlay_label(label: &str) -> bool {
+    label.starts_with(WINDOW_LABEL_PREFIX)
+}
+
+/// Starts a session in the background. Does nothing but refocus when one is already open.
+pub(crate) fn start(app: &AppHandle, trigger: Trigger) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let launcher_visible = trigger == Trigger::Launcher
+            && app
+                .get_webview_window(window::MAIN_WINDOW_LABEL)
+                .is_some_and(|launcher| launcher.is_visible().unwrap_or(false));
+        let Some(id) = state(&app).begin(launcher_visible) else {
+            focus_overlay(&app);
+            return;
+        };
+
+        if launcher_visible {
+            let _ = window::hide_target_preview(&app);
+            if let Some(launcher) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
+                let _ = launcher.hide();
+            }
+            thread::sleep(LAUNCHER_HIDE_DELAY);
+        }
+
+        match open_overlays(&app, id) {
+            Ok(()) => close_if_never_ready(&app, id),
+            Err(ScreenshotError::Cancelled) => {
+                runtime_log::log_runtime_info("screenshot cancelled before the overlay opened");
+                close(&app, id);
+            }
+            Err(error) => {
+                close(&app, id);
+                emit_runtime_error(&app, &error.to_string());
+                let _ = window::focus_launcher(&app);
+            }
+        }
+    });
+}
+
+fn open_overlays(app: &AppHandle, id: u64) -> Result<(), ScreenshotError> {
+    let started_at = Instant::now();
+    let capture_error = |error: tauri::Error| ScreenshotError::Capture(error.to_string());
+    let areas = distinct_areas(app.available_monitors().map_err(capture_error)?.iter().map(
+        |monitor| MonitorArea {
+            x: monitor.position().x,
+            y: monitor.position().y,
+            width: monitor.size().width,
+            height: monitor.size().height,
+            scale_factor: monitor.scale_factor(),
+        },
+    ));
+    if areas.is_empty() {
+        return Err(ScreenshotError::Capture("no monitor is available".into()));
+    }
+    let focus_index = app
+        .cursor_position()
+        .ok()
+        .and_then(|cursor| area_index_at(&areas, cursor.x, cursor.y))
+        .unwrap_or(0);
+
+    let frames = screenshot::capture_monitors(&areas)?;
+    let captured_ms = started_at.elapsed().as_millis();
+    let images = thread::scope(|scope| {
+        let encoders: Vec<_> = frames
+            .iter()
+            .map(|frame| scope.spawn(|| screenshot::encode_png(frame)))
+            .collect();
+        encoders
+            .into_iter()
+            .map(|encoder| {
+                encoder
+                    .join()
+                    .unwrap_or_else(|_| Err(ScreenshotError::Png("the encoder panicked".into())))
+            })
+            .collect::<Result<Vec<_>, _>>()
+    })?;
+
+    let labels: Vec<String> = (0..areas.len())
+        .map(|index| format!("{WINDOW_LABEL_PREFIX}{id}-{index}"))
+        .collect();
+    {
+        let state = state(app);
+        let mut session = state.lock();
+        let Some(session) = session.as_mut().filter(|session| session.id == id) else {
+            return Err(ScreenshotError::Cancelled);
+        };
+        session.focus_label = labels.get(focus_index).cloned();
+        session.frames = labels
+            .iter()
+            .cloned()
+            .zip(images.into_iter().map(Arc::new))
+            .collect();
+    }
+
+    for (label, area) in labels.iter().zip(&areas) {
+        build_overlay(app, label, area).map_err(capture_error)?;
+    }
+    runtime_log::log_runtime_info(&format!(
+        "screenshot overlays created | monitors={} | capture_ms={captured_ms} | total_ms={}",
+        areas.len(),
+        started_at.elapsed().as_millis(),
+    ));
+    Ok(())
+}
+
+/// Mirrored monitors report the same bounds and need only one overlay.
+fn distinct_areas(areas: impl Iterator<Item = MonitorArea>) -> Vec<MonitorArea> {
+    let mut distinct: Vec<MonitorArea> = Vec::new();
+    for area in areas.filter(|area| area.width > 0 && area.height > 0) {
+        if !distinct.contains(&area) {
+            distinct.push(area);
+        }
+    }
+    distinct
+}
+
+fn area_index_at(areas: &[MonitorArea], x: f64, y: f64) -> Option<usize> {
+    areas.iter().position(|area| {
+        let (left, top) = (f64::from(area.x), f64::from(area.y));
+        x >= left
+            && x < left + f64::from(area.width)
+            && y >= top
+            && y < top + f64::from(area.height)
+    })
+}
+
+fn build_overlay(app: &AppHandle, label: &str, area: &MonitorArea) -> tauri::Result<()> {
+    let scale = area.scale_factor.max(1.0);
+    // Built hidden: the page calls `show_screenshot_overlay` once the frozen frame is drawn, so
+    // the user never sees an empty window.
+    let overlay = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("Record Screen Screenshot")
+        .initialization_script(surface_initialization_script("screenshot"))
+        .inner_size(
+            f64::from(area.width) / scale,
+            f64::from(area.height) / scale,
+        )
+        .position(f64::from(area.x) / scale, f64::from(area.y) / scale)
+        .visible(false)
+        .always_on_top(true)
+        .decorations(false)
+        .skip_taskbar(true)
+        .shadow(false)
+        .build()?;
+
+    // Logical coordinates are ambiguous between monitors with different scale factors.
+    #[cfg(not(target_os = "macos"))]
+    {
+        overlay.set_position(PhysicalPosition::new(area.x, area.y))?;
+        overlay.set_size(PhysicalSize::new(area.width, area.height))?;
+    }
+    Ok(())
+}
+
+fn close_if_never_ready(app: &AppHandle, id: u64) {
+    thread::sleep(OVERLAY_READY_TIMEOUT);
+    let is_stuck = state(app)
+        .lock()
+        .as_ref()
+        .is_some_and(|session| session.id == id && !session.has_visible_overlay);
+    if is_stuck {
+        close(app, id);
+        emit_runtime_error(app, "The screenshot editor did not open in time.");
+    }
+}
+
+fn focus_overlay(app: &AppHandle) {
+    let label = state(app)
+        .lock()
+        .as_ref()
+        .filter(|session| session.has_visible_overlay)
+        .and_then(|session| session.focus_label.clone());
+    if let Some(overlay) = label.and_then(|label| app.get_webview_window(&label)) {
+        let _ = overlay.set_focus();
+    }
+}
+
+fn close(app: &AppHandle, id: u64) {
+    let Some(session) = state(app).take(id) else {
+        return;
+    };
+    for label in session.frames.keys() {
+        if let Some(overlay) = app.get_webview_window(label) {
+            let _ = overlay.destroy();
+        }
+    }
+    if session.restore_launcher {
+        if let Some(launcher) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
+            let _ = launcher.show();
+        }
+    }
+}
+
+/// Closes the whole session when the overlay `label` goes away, for example through Alt+F4.
+pub(crate) fn close_for_window(app: &AppHandle, label: &str) {
+    if let Ok(id) = state(app).session_of(label) {
+        // Destroying windows from inside a window event handler can re-enter the event loop.
+        let app = app.clone();
+        thread::spawn(move || close(&app, id));
+    }
+}
+
+pub(crate) fn frame_for(app: &AppHandle, label: &str) -> Result<Arc<Vec<u8>>, String> {
+    state(app)
+        .lock()
+        .as_ref()
+        .and_then(|session| session.frames.get(label).cloned())
+        .ok_or_else(|| "This screenshot session is no longer open.".to_string())
+}
+
+pub(crate) fn show_overlay(app: &AppHandle, overlay: &WebviewWindow) -> Result<(), String> {
+    let should_focus = {
+        let state = state(app);
+        let mut session = state.lock();
+        let session = session
+            .as_mut()
+            .filter(|session| session.frames.contains_key(overlay.label()))
+            .ok_or_else(|| "This screenshot session is no longer open.".to_string())?;
+        session.has_visible_overlay = true;
+        session.focus_label.as_deref() == Some(overlay.label())
+    };
+    present(overlay, should_focus)
+}
+
+fn present(overlay: &WebviewWindow, should_focus: bool) -> Result<(), String> {
+    overlay.show().map_err(|error| error.to_string())?;
+    // Fullscreen keeps panels and docks from covering the frozen frame. macOS would move the
+    // window to its own space with an animation, so it relies on always-on-top instead.
+    #[cfg(not(target_os = "macos"))]
+    overlay
+        .set_fullscreen(true)
+        .map_err(|error| error.to_string())?;
+    if should_focus {
+        overlay.set_focus().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn copy(app: &AppHandle, label: &str, png: &[u8]) -> Result<(), String> {
+    let id = state(app).session_of(label)?;
+    let frame = screenshot::decode_png(png).map_err(|error| error.to_string())?;
+    let (width, height) = (frame.width, frame.height);
+    screenshot::copy_to_clipboard(frame).map_err(|error| error.to_string())?;
+    runtime_log::log_runtime_info(&format!("screenshot copied | size={width}x{height}"));
+    close(app, id);
+    Ok(())
+}
+
+pub(crate) fn save(
+    app: &AppHandle,
+    label: &str,
+    png: &[u8],
+    mode: SaveMode,
+) -> Result<Option<String>, String> {
+    let id = state(app).session_of(label)?;
+    // Never write bytes the page sent without checking that they are an image.
+    screenshot::decode_png(png).map_err(|error| error.to_string())?;
+    let directory = with_core(app, |core| core.settings().screenshot_directory)?;
+
+    let path = match mode {
+        SaveMode::Quick => {
+            storage::write_new_screenshot(&directory, png).map_err(|error| error.to_string())?
+        }
+        SaveMode::Dialog => {
+            // The dialog belongs to another process and would open underneath the overlays.
+            set_overlays_visible(app, id, false);
+            let result = pick_destination(&directory).and_then(|destination| {
+                let Some(path) = destination else {
+                    return Ok(None);
+                };
+                std::fs::write(&path, png)
+                    .map(|()| Some(path))
+                    .map_err(|error| format!("failed to save the screenshot: {error}"))
+            });
+            match result {
+                Ok(Some(path)) => path,
+                other => {
+                    set_overlays_visible(app, id, true);
+                    return other.map(|_| None);
+                }
+            }
+        }
+    };
+
+    runtime_log::log_runtime_info(&format!("screenshot saved | output={}", path.display()));
+    close(app, id);
+    Ok(Some(path.display().to_string()))
+}
+
+fn pick_destination(directory: &str) -> Result<Option<PathBuf>, String> {
+    let suggested = storage::next_screenshot_path(directory).map_err(|error| error.to_string())?;
+    let destination = library::pick_save_destination(&suggested, &library::SCREENSHOT_SAVE_DIALOG)?;
+    Ok(destination.map(|path| match path.extension() {
+        Some(_) => path,
+        None => path.with_extension("png"),
+    }))
+}
+
+fn set_overlays_visible(app: &AppHandle, id: u64, visible: bool) {
+    let (labels, focus_label) = match state(app).lock().as_ref() {
+        Some(session) if session.id == id => (
+            session.frames.keys().cloned().collect::<Vec<_>>(),
+            session.focus_label.clone(),
+        ),
+        _ => return,
+    };
+    for label in labels {
+        if let Some(overlay) = app.get_webview_window(&label) {
+            let result = if visible {
+                present(&overlay, focus_label.as_ref() == Some(&label))
+            } else {
+                overlay.hide().map_err(|error| error.to_string())
+            };
+            if let Err(error) = result {
+                runtime_log::log_runtime_error(&format!(
+                    "unable to change screenshot overlay visibility: {error}"
+                ));
+            }
+        }
+    }
+}
+
+pub(crate) fn cancel(app: &AppHandle, label: &str) -> Result<(), String> {
+    let id = state(app).session_of(label)?;
+    close(app, id);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ScreenshotState, area_index_at, distinct_areas};
+    use screenshot::MonitorArea;
+
+    fn area(x: i32, y: i32) -> MonitorArea {
+        MonitorArea {
+            x,
+            y,
+            width: 1920,
+            height: 1080,
+            scale_factor: 1.0,
+        }
+    }
+
+    #[test]
+    fn only_one_session_opens_at_a_time() {
+        let state = ScreenshotState::default();
+        let first = state.begin(false).expect("first session opens");
+        assert!(state.begin(false).is_none());
+
+        assert!(state.take(first).is_some());
+        let second = state
+            .begin(true)
+            .expect("a new session opens after closing");
+        assert_ne!(first, second);
+        assert!(state.take(first).is_none(), "a stale id must not close it");
+        assert!(
+            state
+                .take(second)
+                .is_some_and(|session| session.restore_launcher)
+        );
+    }
+
+    #[test]
+    fn rejects_windows_outside_the_session() {
+        let state = ScreenshotState::default();
+        state.begin(false);
+        assert!(state.session_of("main").is_err());
+    }
+
+    #[test]
+    fn mirrored_monitors_share_one_overlay() {
+        let areas = distinct_areas([area(0, 0), area(0, 0), area(1920, 0)].into_iter());
+        assert_eq!(areas, vec![area(0, 0), area(1920, 0)]);
+    }
+
+    #[test]
+    fn finds_the_monitor_under_the_cursor() {
+        let areas = [area(0, 0), area(-1920, 0)];
+        assert_eq!(area_index_at(&areas, 10.0, 10.0), Some(0));
+        assert_eq!(area_index_at(&areas, -1.0, 10.0), Some(1));
+        assert_eq!(area_index_at(&areas, 1920.0, 10.0), None);
+    }
+}

@@ -14,12 +14,14 @@ tauri-build = { version = "2", features = [] }
 app-core = { path = "../crates/app-core" }
 capture = { path = "../crates/capture" }
 permissions = { path = "../crates/permissions" }
+screenshot = { path = "../crates/screenshot" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 shortcuts = { path = "../crates/shortcuts" }
 storage = { path = "../crates/storage" }
 tauri = { version = "2", features = ["tray-icon", "macos-private-api", "protocol-asset"] }
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
 time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

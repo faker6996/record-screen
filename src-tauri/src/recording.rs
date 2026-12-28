@@ -2,7 +2,7 @@ use std::{
     fs,
     path::Path,
     sync::{
-        Arc,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -21,6 +21,8 @@ use crate::{
 
 const RECORDING_STARTUP_WATCHDOG_MS: u64 = 15_000;
 const RECORDING_TOGGLE_GUARD_MS: u64 = 900;
+/// How long an app exit waits for an in-progress finalize before giving up on a stuck backend.
+const EXIT_FINALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 static LAST_TOGGLE_REQUEST_AT_MS: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
@@ -30,6 +32,89 @@ pub(crate) enum RecordingRuntime {
         output_path: String,
     },
     Active(Box<dyn CaptureController>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExitDecision {
+    Proceed,
+    Deferred,
+}
+
+/// Tracks background finalizers so an app exit can wait for the output file to be closed.
+#[derive(Default)]
+pub(crate) struct FinalizationGate {
+    state: Mutex<FinalizationGateState>,
+}
+
+#[derive(Default)]
+struct FinalizationGateState {
+    active: usize,
+    pending_exit: Option<PendingExit>,
+}
+
+struct PendingExit {
+    code: i32,
+    requested_at: Instant,
+}
+
+impl FinalizationGate {
+    fn lock(&self) -> MutexGuard<'_, FinalizationGateState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn begin(&self) {
+        self.lock().active += 1;
+    }
+
+    /// Returns the exit code to resume with when an exit was waiting on this finalizer.
+    fn finish(&self) -> Option<i32> {
+        let mut state = self.lock();
+        state.active = state.active.saturating_sub(1);
+        if state.active == 0 {
+            state.pending_exit.take().map(|exit| exit.code)
+        } else {
+            None
+        }
+    }
+
+    /// Returns `false` when the exit can proceed: either nothing is finalizing, or the first
+    /// deferred request is already older than `timeout`.
+    fn defer_exit(&self, exit_code: i32, timeout: Duration) -> bool {
+        let mut state = self.lock();
+        if state.active == 0 {
+            return false;
+        }
+        let exit = state.pending_exit.get_or_insert_with(|| PendingExit {
+            code: exit_code,
+            requested_at: Instant::now(),
+        });
+        exit.requested_at.elapsed() < timeout
+    }
+
+    fn exit_is_pending(&self) -> bool {
+        self.lock().pending_exit.is_some()
+    }
+}
+
+/// Marks a finalize as in progress until dropped, then resumes any exit that was deferred.
+struct FinalizationGuard {
+    app: AppHandle,
+}
+
+impl FinalizationGuard {
+    fn begin(app: &AppHandle) -> Self {
+        app.state::<AppState>().finalization.begin();
+        Self { app: app.clone() }
+    }
+}
+
+impl Drop for FinalizationGuard {
+    fn drop(&mut self) {
+        if let Some(exit_code) = self.app.state::<AppState>().finalization.finish() {
+            runtime_log::log_runtime_info("resuming app exit after recording finalize completed");
+            self.app.exit(exit_code);
+        }
+    }
 }
 
 struct StartupContext {
@@ -163,7 +248,7 @@ pub fn start_recording(app: &AppHandle) -> Result<RecorderSnapshot, String> {
     let output_path = storage::next_recording_path(&settings.output_directory)
         .map_err(|error| error.to_string())?;
     storage::validate_recording_output_path(&output_path).map_err(|error| error.to_string())?;
-    let recording_options = RecordingOptions {
+    let mut recording_options = RecordingOptions {
         output_path: output_path.clone(),
         quality_preset: settings.quality_preset,
         mic_enabled: settings.mic_enabled,
@@ -328,6 +413,9 @@ pub fn start_recording(app: &AppHandle) -> Result<RecorderSnapshot, String> {
     }
 
     let snapshot = with_core(app, |core| {
+        // The microphone locks once the session starts, so pick up any toggle made while the
+        // startup probes above were running.
+        recording_options.mic_enabled = core.settings().mic_enabled;
         core.start_recording(
             selected_target_label.clone(),
             output_path.display().to_string(),
@@ -376,17 +464,23 @@ pub fn stop_recording(app: &AppHandle) -> Result<RecorderSnapshot, String> {
         return Ok(snapshot);
     }
 
-    let controller = take_controller(app)?;
+    let (controller, finalization) = take_controller(app)?;
     let snapshot = with_core(app, |core| core.begin_finalizing())?
         .ok_or_else(|| "no active recorder process".to_string())?;
     emit_recorder_state(app, &snapshot);
     sync_hud_for_current_settings(app, &snapshot);
     sync_custom_region_preview_for_snapshot(app, &snapshot);
-    spawn_stop_finalizer(app.clone(), controller);
+    spawn_stop_finalizer(app.clone(), controller, finalization);
     Ok(snapshot)
 }
 
-pub fn finalize_active_recording_before_exit(app: &AppHandle) {
+/// Finalizes the active recording before the app exits. If another thread is already finalizing,
+/// the exit is deferred and re-requested once that thread is done. The main thread must not block
+/// on it, because the finalizer's tray and window updates need the event loop to keep running.
+pub(crate) fn finalize_active_recording_before_exit(
+    app: &AppHandle,
+    exit_code: i32,
+) -> ExitDecision {
     let recorder_status = match with_core(app, |core| core.recorder_status()) {
         Ok(status) => status,
         Err(error) => {
@@ -394,7 +488,7 @@ pub fn finalize_active_recording_before_exit(app: &AppHandle) {
                 "unable to inspect recorder state during app exit: {}",
                 error
             ));
-            return;
+            return ExitDecision::Proceed;
         }
     };
 
@@ -402,7 +496,7 @@ pub fn finalize_active_recording_before_exit(app: &AppHandle) {
         recorder_status,
         RecorderStatus::Recording | RecorderStatus::Paused | RecorderStatus::Finalizing
     ) {
-        return;
+        return ExitDecision::Proceed;
     }
 
     runtime_log::log_runtime_info(&format!(
@@ -418,7 +512,7 @@ pub fn finalize_active_recording_before_exit(app: &AppHandle) {
                 runtime_log::log_runtime_error(
                     "failed to lock recording runtime during app-exit cleanup",
                 );
-                return;
+                return ExitDecision::Proceed;
             }
         };
 
@@ -426,10 +520,25 @@ pub fn finalize_active_recording_before_exit(app: &AppHandle) {
     };
 
     let Some(runtime) = runtime else {
+        let gate = &app.state::<AppState>().finalization;
+        if gate.defer_exit(exit_code, EXIT_FINALIZE_TIMEOUT) {
+            runtime_log::log_runtime_info(
+                "app exit deferred until the in-progress recording finalize completes",
+            );
+            spawn_exit_watchdog(app.clone(), exit_code);
+            return ExitDecision::Deferred;
+        }
+        if gate.exit_is_pending() {
+            runtime_log::log_runtime_error(&format!(
+                "recording finalize did not complete within {} s of the exit request; exiting anyway",
+                EXIT_FINALIZE_TIMEOUT.as_secs()
+            ));
+            return ExitDecision::Proceed;
+        }
         runtime_log::log_runtime_info(
             "recording exit cleanup skipped because no active controller was present",
         );
-        return;
+        return ExitDecision::Proceed;
     };
 
     let mut controller = match runtime {
@@ -443,7 +552,7 @@ pub fn finalize_active_recording_before_exit(app: &AppHandle) {
             runtime_log::log_runtime_info(
                 "recording exit cleanup canceled a native startup that was still pending",
             );
-            return;
+            return ExitDecision::Proceed;
         }
         RecordingRuntime::Active(controller) => controller,
     };
@@ -509,6 +618,18 @@ pub fn finalize_active_recording_before_exit(app: &AppHandle) {
             }
         }
     }
+
+    ExitDecision::Proceed
+}
+
+/// Re-requests a deferred exit once the timeout has passed, in case the finalizer never returns.
+fn spawn_exit_watchdog(app: AppHandle, exit_code: i32) {
+    thread::spawn(move || {
+        thread::sleep(EXIT_FINALIZE_TIMEOUT);
+        if app.state::<AppState>().finalization.exit_is_pending() {
+            app.exit(exit_code);
+        }
+    });
 }
 
 pub fn pause_resume(app: &AppHandle) -> Result<Option<RecorderSnapshot>, String> {
@@ -878,14 +999,20 @@ fn poll_runtime(app: &AppHandle) -> Result<Option<RecorderSnapshot>, String> {
     with_core(app, |core| core.finish_recording(Some(summary))).map(Some)
 }
 
-fn take_controller(app: &AppHandle) -> Result<Box<dyn CaptureController>, String> {
+fn take_controller(
+    app: &AppHandle,
+) -> Result<(Box<dyn CaptureController>, FinalizationGuard), String> {
     let state = app.state::<AppState>();
     let mut controller = state
         .recorder
         .lock()
         .map_err(|_| "failed to lock recording runtime".to_string())?;
     match controller.take() {
-        Some(RecordingRuntime::Active(controller)) => Ok(controller),
+        // Begin while the recorder lock is held, so an exit request that finds no controller
+        // always sees the finalize that took it.
+        Some(RecordingRuntime::Active(controller)) => {
+            Ok((controller, FinalizationGuard::begin(app)))
+        }
         Some(runtime) => {
             *controller = Some(runtime);
             Err("recording is still preparing the native capture session.".to_string())
@@ -894,8 +1021,15 @@ fn take_controller(app: &AppHandle) -> Result<Box<dyn CaptureController>, String
     }
 }
 
-fn spawn_stop_finalizer(app: AppHandle, mut controller: Box<dyn CaptureController>) {
+fn spawn_stop_finalizer(
+    app: AppHandle,
+    controller: Box<dyn CaptureController>,
+    finalization: FinalizationGuard,
+) {
     thread::spawn(move || {
+        // Declared before the controller so it drops last, after the backend is released.
+        let _finalization = finalization;
+        let mut controller = controller;
         let finalize_started_at = Instant::now();
         let output_path = controller.active_recording().output_path.clone();
         match controller.stop() {
@@ -1061,4 +1195,53 @@ fn format_started_at(started_at: std::time::SystemTime) -> String {
         .to_offset(local_offset)
         .format(&format)
         .unwrap_or_else(|_| "Just now".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FinalizationGate;
+    use std::time::Duration;
+
+    const TIMEOUT: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn exit_proceeds_when_nothing_is_finalizing() {
+        let gate = FinalizationGate::default();
+        assert!(!gate.defer_exit(0, TIMEOUT));
+
+        gate.begin();
+        assert_eq!(gate.finish(), None);
+        assert!(!gate.defer_exit(0, TIMEOUT));
+    }
+
+    #[test]
+    fn deferred_exit_resumes_once_after_finalizing() {
+        let gate = FinalizationGate::default();
+        gate.begin();
+        assert!(gate.defer_exit(0, TIMEOUT));
+        assert!(gate.defer_exit(3, TIMEOUT));
+        assert_eq!(gate.finish(), Some(0));
+
+        gate.begin();
+        assert_eq!(gate.finish(), None);
+    }
+
+    #[test]
+    fn deferred_exit_waits_for_every_finalizer() {
+        let gate = FinalizationGate::default();
+        gate.begin();
+        gate.begin();
+        assert!(gate.defer_exit(0, TIMEOUT));
+        assert_eq!(gate.finish(), None);
+        assert_eq!(gate.finish(), Some(0));
+    }
+
+    #[test]
+    fn exit_proceeds_when_the_finalizer_is_stuck() {
+        let gate = FinalizationGate::default();
+        gate.begin();
+        assert!(gate.defer_exit(0, TIMEOUT));
+        assert!(gate.exit_is_pending());
+        assert!(!gate.defer_exit(0, Duration::ZERO));
+    }
 }

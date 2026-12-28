@@ -11,6 +11,7 @@ import type {
   RuntimeDiagnostics,
   SessionSummary,
   ShortcutBinding,
+  ShortcutIssue,
 } from '../types/desktop'
 
 declare global {
@@ -40,6 +41,7 @@ const mockSnapshot: BootstrapSnapshot = {
   },
   settings: {
     outputDirectory: '~/Movies/Record Screen',
+    screenshotDirectory: '~/Pictures/Record Screen',
     qualityPreset: '1080p / 30 fps',
     micEnabled: true,
     systemAudioEnabled: false,
@@ -138,7 +140,14 @@ const mockSnapshot: BootstrapSnapshot = {
       label: 'Mute / unmute microphone',
       accelerator: 'CmdOrCtrl+Shift+M',
       enabled: true,
-      description: 'Flip the microphone state while keeping the session alive.',
+      description: 'Mute or unmute the microphone before a recording starts.',
+    },
+    {
+      action: 'takeScreenshot',
+      label: 'Take screenshot',
+      accelerator: 'Print',
+      enabled: true,
+      description: 'Freeze the screen, drag a region, then annotate, copy, or save it.',
     },
   ],
   permissions: [
@@ -493,7 +502,10 @@ async function command<T>(
         return structuredClone(mockSnapshot.settings) as T
       }
       case 'pick_output_directory':
+      case 'pick_screenshot_directory':
         return structuredClone(mockSnapshot.settings) as T
+      case 'get_shortcut_issues':
+        return [] as T
       case 'reset_shortcuts':
         mockSnapshot.shortcuts = structuredClone(mockSnapshot.shortcuts.map((shortcut) => ({
           ...shortcut,
@@ -504,7 +516,9 @@ async function command<T>(
                 ? 'CmdOrCtrl+Shift+P'
                 : shortcut.action === 'openLauncher'
                   ? 'CmdOrCtrl+Shift+L'
-                  : 'CmdOrCtrl+Shift+M',
+                  : shortcut.action === 'takeScreenshot'
+                    ? 'Print'
+                    : 'CmdOrCtrl+Shift+M',
         })))
         return structuredClone(mockSnapshot.shortcuts) as T
       case 'update_shortcut': {
@@ -741,6 +755,12 @@ export const desktopClient = {
       regionSourceOriginY,
       regionSourceScaleFactorMilli,
     })
+  },
+  pickScreenshotDirectory() {
+    return command<AppSettings | null>('pick_screenshot_directory')
+  },
+  getShortcutIssues() {
+    return command<ShortcutIssue[]>('get_shortcut_issues')
   },
   pickOutputDirectory() {
     return command<AppSettings | null>('pick_output_directory')

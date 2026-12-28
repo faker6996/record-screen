@@ -10,6 +10,7 @@ members = [
   "crates/encoder",
   "crates/export",
   "crates/permissions",
+  "crates/screenshot",
   "crates/shortcuts",
   "crates/storage",
   "crates/telemetry",

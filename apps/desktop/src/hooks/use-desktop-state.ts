@@ -827,6 +827,28 @@ export function useDesktopState() {
     }
   }
 
+  async function pickScreenshotDirectory() {
+    try {
+      const settings = await desktopClient.pickScreenshotDirectory()
+      if (!settings) {
+        return
+      }
+
+      startTransition(() => {
+        setSnapshot((current) => updateSettingsSnapshot(current, settings))
+        setActionError(null)
+      })
+    } catch (actionLoadError) {
+      startTransition(() => {
+        setActionError(
+          typeof actionLoadError === 'string'
+            ? actionLoadError
+            : 'Unable to choose the screenshot folder.',
+        )
+      })
+    }
+  }
+
   async function updateCustomRegion(
     regionX: number,
     regionY: number,
@@ -1108,5 +1130,6 @@ export function useDesktopState() {
     updateOutputDirectory,
     updateQualityPreset,
     pickOutputDirectory,
+    pickScreenshotDirectory,
   }
 }

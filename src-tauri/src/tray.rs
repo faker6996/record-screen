@@ -15,6 +15,7 @@ const MENU_SHOW_LAUNCHER: &str = "show-launcher";
 const MENU_TOGGLE_RECORDING: &str = "toggle-recording";
 const MENU_PAUSE_RESUME: &str = "pause-resume";
 const MENU_TOGGLE_MICROPHONE: &str = "toggle-microphone";
+const MENU_TAKE_SCREENSHOT: &str = "take-screenshot";
 const MENU_SHOW_HUD: &str = "show-hud";
 const MENU_HIDE_HUD: &str = "hide-hud";
 const MENU_QUIT: &str = "quit";
@@ -26,6 +27,7 @@ static LAST_TRAY_PRESENTATION: OnceLock<Mutex<Option<TrayMenuPresentation>>> = O
 struct TrayMenuItems {
     toggle_recording: MenuItem<Wry>,
     pause_resume: MenuItem<Wry>,
+    toggle_microphone: MenuItem<Wry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +36,7 @@ struct TrayMenuPresentation {
     toggle_recording_enabled: bool,
     pause_resume_label: String,
     pause_resume_enabled: bool,
+    toggle_microphone_enabled: bool,
 }
 
 pub fn create(app: &AppHandle) -> Result<(), String> {
@@ -43,6 +46,8 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
         .text(MENU_TOGGLE_RECORDING, "Start / stop recording")
         .text(MENU_PAUSE_RESUME, "Pause / resume")
         .text(MENU_TOGGLE_MICROPHONE, "Mute / unmute microphone")
+        .separator()
+        .text(MENU_TAKE_SCREENSHOT, "Take screenshot")
         .separator()
         .text(MENU_SHOW_HUD, "Show HUD")
         .text(MENU_HIDE_HUD, "Hide HUD")
@@ -59,9 +64,14 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
         .get(MENU_PAUSE_RESUME)
         .and_then(|item| item.as_menuitem().cloned())
         .ok_or_else(|| "failed to resolve tray pause-resume menu item".to_string())?;
+    let toggle_microphone = menu
+        .get(MENU_TOGGLE_MICROPHONE)
+        .and_then(|item| item.as_menuitem().cloned())
+        .ok_or_else(|| "failed to resolve tray toggle-microphone menu item".to_string())?;
     let _ = TRAY_MENU_ITEMS.set(TrayMenuItems {
         toggle_recording,
         pause_resume,
+        toggle_microphone,
     });
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -75,6 +85,7 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
             MENU_TOGGLE_RECORDING => handle_shortcut_action(app, ShortcutAction::ToggleRecording),
             MENU_PAUSE_RESUME => handle_shortcut_action(app, ShortcutAction::PauseRecording),
             MENU_TOGGLE_MICROPHONE => handle_shortcut_action(app, ShortcutAction::ToggleMicrophone),
+            MENU_TAKE_SCREENSHOT => handle_shortcut_action(app, ShortcutAction::TakeScreenshot),
             MENU_SHOW_HUD => {
                 let _ = window::show_hud(app);
             }
@@ -135,6 +146,10 @@ pub fn sync_recorder_state(_app: &AppHandle, snapshot: &RecorderSnapshot) -> Res
         .pause_resume
         .set_enabled(presentation.pause_resume_enabled)
         .map_err(|error| error.to_string())?;
+    menu_items
+        .toggle_microphone
+        .set_enabled(presentation.toggle_microphone_enabled)
+        .map_err(|error| error.to_string())?;
 
     if let Ok(mut guard) = cache.lock() {
         *guard = Some(presentation);
@@ -171,6 +186,7 @@ fn tray_menu_presentation(snapshot: &RecorderSnapshot) -> TrayMenuPresentation {
         toggle_recording_enabled,
         pause_resume_label,
         pause_resume_enabled,
+        toggle_microphone_enabled: snapshot.status == RecorderStatus::Idle,
     }
 }
 
@@ -243,5 +259,18 @@ mod tests {
         assert!(!presentation.toggle_recording_enabled);
         assert_eq!(presentation.pause_resume_label, "Finalizing output");
         assert!(!presentation.pause_resume_enabled);
+    }
+
+    #[test]
+    fn microphone_toggle_is_only_enabled_while_idle_in_tray() {
+        for (status, enabled) in [
+            (RecorderStatus::Idle, true),
+            (RecorderStatus::Recording, false),
+            (RecorderStatus::Paused, false),
+            (RecorderStatus::Finalizing, false),
+        ] {
+            let presentation = tray_menu_presentation(&snapshot(status, true, None));
+            assert_eq!(presentation.toggle_microphone_enabled, enabled);
+        }
     }
 }

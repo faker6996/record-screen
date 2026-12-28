@@ -4,8 +4,8 @@ use shortcuts::{ShortcutAction, ShortcutBinding};
 use tauri::{AppHandle, Manager, State};
 
 use crate::{
-    AppState, audio_inputs, bootstrap, capture_targets, diagnostics, parse_shortcut_accelerator,
-    persist_shortcuts, register_shortcuts,
+    AppState, ShortcutIssue, audio_inputs, bootstrap, capture_targets, diagnostics,
+    parse_shortcut_accelerator, persist_shortcuts, register_shortcuts,
 };
 
 fn should_eagerly_refresh_capture_targets(settings: &storage::AppSettings) -> bool {
@@ -178,23 +178,13 @@ pub fn reset_shortcuts(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<ShortcutBinding>, String> {
-    let (previous_shortcuts, shortcuts) = {
-        let mut core = state
-            .core
-            .lock()
-            .map_err(|_| "failed to lock app state".to_string())?;
-        let previous = core.shortcuts();
-        let next = core.reset_shortcuts();
-        (previous, next)
-    };
+    let shortcuts = state
+        .core
+        .lock()
+        .map_err(|_| "failed to lock app state".to_string())?
+        .reset_shortcuts();
 
-    if let Err(error) = register_shortcuts(&app) {
-        if let Ok(mut core) = state.core.lock() {
-            core.replace_shortcuts(previous_shortcuts);
-        }
-        let _ = register_shortcuts(&app);
-        return Err(error);
-    }
+    register_shortcuts(&app)?;
     persist_shortcuts(&app)?;
     Ok(shortcuts)
 }
@@ -236,7 +226,14 @@ pub fn update_shortcut(
         (current_shortcuts, next)
     };
 
-    if let Err(error) = register_shortcuts(&app) {
+    let failure = match register_shortcuts(&app) {
+        Ok(issues) => issues
+            .into_iter()
+            .find(|issue| issue.action == action)
+            .map(|issue| issue.message),
+        Err(error) => Some(error),
+    };
+    if let Some(error) = failure {
         if let Ok(mut core) = state.core.lock() {
             core.replace_shortcuts(previous_shortcuts);
         }
@@ -245,4 +242,14 @@ pub fn update_shortcut(
     }
     persist_shortcuts(&app)?;
     Ok(shortcuts)
+}
+
+/// Shortcuts that could not be registered, usually because another program owns the keys.
+#[tauri::command]
+pub fn get_shortcut_issues(state: State<'_, AppState>) -> Result<Vec<ShortcutIssue>, String> {
+    state
+        .shortcut_issues
+        .lock()
+        .map(|issues| issues.clone())
+        .map_err(|_| "failed to lock shortcut issues".to_string())
 }

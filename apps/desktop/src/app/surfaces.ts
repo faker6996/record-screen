@@ -1,4 +1,9 @@
-export type AppSurface = 'main' | 'hud' | 'region-selector' | 'target-preview'
+export type AppSurface =
+  | 'main'
+  | 'hud'
+  | 'region-selector'
+  | 'target-preview'
+  | 'screenshot'
 
 export interface RegionSelectorSurfaceContext {
   originX: number
@@ -48,6 +53,10 @@ export function getAppSurface(): AppSurface {
 
   if (window.__RECORD_SCREEN_SURFACE__ === 'target-preview') {
     return 'target-preview'
+  }
+
+  if (window.__RECORD_SCREEN_SURFACE__ === 'screenshot') {
+    return 'screenshot'
   }
 
   return 'main'

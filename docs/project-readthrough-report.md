@@ -91,7 +91,7 @@ sequenceDiagram
 - **Chống bấm đúp:** Debounce `900ms` ở `toggle_recording` khi đang `Idle`.
 - **Hủy lúc đang chuẩn bị:** Nếu dừng trong lúc `RecordingRuntime::Starting`, cờ `cancel` sẽ dọn dẹp controller và xóa file rỗng.
 - **Startup Watchdog:** Ghi log cảnh báo nếu native controller khởi động quá `15s`.
-- **Thoát app an toàn:** `RunEvent::ExitRequested` gọi `finalize_active_recording_before_exit` để đóng file MP4 sạch trước khi thoát.
+- **Thoát app an toàn:** `RunEvent::ExitRequested` gọi `finalize_active_recording_before_exit` để đóng file MP4 sạch trước khi thoát. Nếu file đang được finalize ở thread nền, việc thoát được hoãn (`prevent_exit`) và tự tiếp tục khi finalize xong.
 - **Tauri v2 Security & ACL:**
   - `src-tauri/capabilities/default.json` cấp quyền `core:default` cho cả 4 cửa sổ (`main`, `hud`, `region-selector`, `target-preview`).
   - `src-tauri/src/preview_server.rs` cung cấp HTTP `200`/`206 Partial Content` streaming trên `127.0.0.1` với token tạm để `<video>` phát mượt và tua tức thì trên cả WebKitGTK Linux, WKWebView macOS và WebView2 Windows.

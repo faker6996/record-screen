@@ -149,7 +149,29 @@ fn reveal_path(path: &Path) -> Result<(), String> {
     Err("Revealing recordings is not supported on this platform".to_string())
 }
 
-fn pick_export_destination(source_path: &Path) -> Result<Option<PathBuf>, String> {
+pub(crate) struct SaveDialog {
+    title: &'static str,
+    #[cfg(target_os = "windows")]
+    windows_filter: &'static str,
+}
+
+const RECORDING_SAVE_DIALOG: SaveDialog = SaveDialog {
+    title: "Save recording as",
+    #[cfg(target_os = "windows")]
+    windows_filter: "Video files|*.mp4;*.mov;*.mkv;*.webm|All files|*.*",
+};
+
+pub(crate) const SCREENSHOT_SAVE_DIALOG: SaveDialog = SaveDialog {
+    title: "Save screenshot as",
+    #[cfg(target_os = "windows")]
+    windows_filter: "PNG image|*.png",
+};
+
+/// Asks where to save a file, starting from the folder and name of `source_path`.
+pub(crate) fn pick_save_destination(
+    source_path: &Path,
+    dialog: &SaveDialog,
+) -> Result<Option<PathBuf>, String> {
     let starting_directory = parent_directory(source_path)?;
     let filename = filename_for_save_dialog(source_path)?;
 
@@ -163,7 +185,7 @@ fn pick_export_destination(source_path: &Path) -> Result<Option<PathBuf>, String
                     "--file-selection",
                     "--save",
                     "--confirm-overwrite",
-                    "--title=Save recording as",
+                    &format!("--title={}", dialog.title),
                     "--filename",
                     &start,
                 ])
@@ -204,7 +226,8 @@ fn pick_export_destination(source_path: &Path) -> Result<Option<PathBuf>, String
     #[cfg(target_os = "macos")]
     {
         let script = format!(
-            "POSIX path of (choose file name with prompt \"Save recording as\" default location POSIX file \"{}\" default name \"{}\")",
+            "POSIX path of (choose file name with prompt \"{}\" default location POSIX file \"{}\" default name \"{}\")",
+            escape_applescript_text(dialog.title),
             escape_applescript_path(&starting_directory),
             escape_applescript_text(&filename),
         );
@@ -233,17 +256,19 @@ fn pick_export_destination(source_path: &Path) -> Result<Option<PathBuf>, String
 
         let script = format!(
             "$dialog = New-Object System.Windows.Forms.SaveFileDialog; \
-             $dialog.Title = 'Save recording as'; \
+             $dialog.Title = '{}'; \
              $dialog.InitialDirectory = '{}'; \
              $dialog.FileName = '{}'; \
              $dialog.DefaultExt = '{}'; \
-             $dialog.Filter = 'Video files|*.mp4;*.mov;*.mkv;*.webm|All files|*.*'; \
+             $dialog.Filter = '{}'; \
              if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ \
                Write-Output $dialog.FileName \
              }}",
+            dialog.title,
             starting_directory.display().to_string().replace('\'', "''"),
             filename.replace('\'', "''"),
             extension.replace('\'', "''"),
+            dialog.windows_filter,
         );
 
         let output = Command::new("powershell")
@@ -275,7 +300,7 @@ fn pick_export_destination(source_path: &Path) -> Result<Option<PathBuf>, String
 fn export_copy(source_path: &Path) -> Result<Option<String>, String> {
     ensure_existing_target(source_path)?;
 
-    let Some(destination_path) = pick_export_destination(source_path)? else {
+    let Some(destination_path) = pick_save_destination(source_path, &RECORDING_SAVE_DIALOG)? else {
         return Ok(None);
     };
 

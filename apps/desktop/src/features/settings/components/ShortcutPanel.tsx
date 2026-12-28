@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { AppWindow, Keyboard, RotateCcw, Save, X } from 'lucide-react'
 import { Kbd } from '../../../components/Kbd'
-import type { ShortcutAction, ShortcutBinding } from '../../../types/desktop'
+import { desktopClient } from '../../../services/desktop-client'
+import type {
+  ShortcutAction,
+  ShortcutBinding,
+  ShortcutIssue,
+} from '../../../types/desktop'
+
+const SCREENSHOT_COMMAND = 'record-screen-desktop --screenshot'
 
 interface ShortcutPanelProps {
   platform: string
@@ -40,6 +47,8 @@ function normalizeShortcutKey(key: string) {
       return 'Right'
     case 'Escape':
       return 'Esc'
+    case 'PrintScreen':
+      return 'Print'
     default:
       return key.length > 1 ? key : null
   }
@@ -62,7 +71,8 @@ function captureAccelerator(event: KeyboardEvent<HTMLInputElement>) {
     modifiers.push('Shift')
   }
 
-  if (modifiers.length === 0) {
+  // Print is the one key that is safe to claim globally on its own.
+  if (modifiers.length === 0 && key !== 'Print') {
     return null
   }
 
@@ -79,6 +89,7 @@ export function ShortcutPanel({
   const [editingAction, setEditingAction] = useState<ShortcutAction | null>(null)
   const [draftAccelerator, setDraftAccelerator] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const [issues, setIssues] = useState<ShortcutIssue[]>([])
   const activeShortcut = useMemo(
     () => shortcuts.find((shortcut) => shortcut.action === editingAction) ?? null,
     [editingAction, shortcuts],
@@ -91,6 +102,21 @@ export function ShortcutPanel({
 
     setDraftAccelerator(activeShortcut.accelerator)
   }, [activeShortcut])
+
+  useEffect(() => {
+    let isDisposed = false
+    desktopClient.getShortcutIssues().then(
+      (nextIssues) => {
+        if (!isDisposed) {
+          setIssues(nextIssues)
+        }
+      },
+      () => undefined,
+    )
+    return () => {
+      isDisposed = true
+    }
+  }, [shortcuts])
 
   async function saveShortcut() {
     if (!editingAction || !draftAccelerator.trim()) {
@@ -112,6 +138,7 @@ export function ShortcutPanel({
       <div className="shortcut-panel__list">
         {shortcuts.map((shortcut, index) => {
           const isEditing = editingAction === shortcut.action
+          const issue = issues.find((entry) => entry.action === shortcut.action)
 
           return (
             <article
@@ -123,6 +150,19 @@ export function ShortcutPanel({
               <div className="shortcut-panel__copy">
                 <strong>{shortcut.label}</strong>
                 <p className="subtle-copy">{shortcut.description}</p>
+                {issue ? (
+                  <p className="shortcut-panel__issue" role="status">
+                    <strong>{shortcut.accelerator}</strong> is used by another program. Free it
+                    there or choose different keys.
+                    {shortcut.action === 'takeScreenshot' && platform === 'linux' ? (
+                      <>
+                        {' '}
+                        You can also set your system shortcut to run{' '}
+                        <code>{SCREENSHOT_COMMAND}</code>.
+                      </>
+                    ) : null}
+                  </p>
+                ) : null}
               </div>
 
               {!isEditing ? (
@@ -217,7 +257,7 @@ export function ShortcutPanel({
                   </div>
                   <p className="subtle-copy shortcut-panel__hint">
                     Use at least one modifier key like <code>CmdOrCtrl</code>, <code>Shift</code>,
-                    or <code>Alt</code>.
+                    or <code>Alt</code>. <code>Print</code> also works on its own.
                   </p>
                 </div>
               )}

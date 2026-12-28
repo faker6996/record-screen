@@ -10,6 +10,7 @@ mod mic_check;
 mod preview_server;
 mod recording;
 mod runtime_log;
+mod screenshot;
 mod target_preview;
 mod tray;
 mod window;
@@ -24,10 +25,21 @@ use tauri_plugin_global_shortcut::{
     Builder as GlobalShortcutBuilder, GlobalShortcutExt, Shortcut, ShortcutState,
 };
 
+pub(crate) const MICROPHONE_LOCKED_MESSAGE: &str = "The microphone cannot be muted or unmuted while a recording is in progress. Stop the recording first.";
+
 pub struct AppState {
     core: Mutex<AppCore>,
     recorder: Mutex<Option<recording::RecordingRuntime>>,
+    finalization: recording::FinalizationGate,
     mic_check: Mutex<Option<mic_check::MicCheckProcess>>,
+    shortcut_issues: Mutex<Vec<ShortcutIssue>>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ShortcutIssue {
+    pub action: ShortcutAction,
+    pub message: String,
 }
 
 pub(crate) fn with_core<T>(
@@ -162,6 +174,7 @@ pub(crate) fn parse_shortcut_accelerator(accelerator: &str) -> Result<Shortcut, 
             "down" => "ArrowDown".to_string(),
             "left" => "ArrowLeft".to_string(),
             "right" => "ArrowRight".to_string(),
+            "print" | "printscreen" | "prtsc" => "PrintScreen".to_string(),
             value
                 if value.len() == 1
                     && value
@@ -215,7 +228,9 @@ fn action_for(app: &AppHandle, shortcut: &Shortcut) -> Option<ShortcutAction> {
         })
 }
 
-pub(crate) fn register_shortcuts(app: &AppHandle) -> Result<(), String> {
+/// Registers every enabled shortcut independently, so keys owned by another program only disable
+/// their own action. Returns the ones that failed.
+pub(crate) fn register_shortcuts(app: &AppHandle) -> Result<Vec<ShortcutIssue>, String> {
     let shortcut_manager = app.global_shortcut();
     let bindings = with_core(app, |core| core.shortcuts())?;
 
@@ -223,13 +238,33 @@ pub(crate) fn register_shortcuts(app: &AppHandle) -> Result<(), String> {
         .unregister_all()
         .map_err(|error| error.to_string())?;
 
+    let mut issues = Vec::new();
     for binding in bindings.into_iter().filter(|binding| binding.enabled) {
-        shortcut_manager
-            .register(parse_shortcut_accelerator(&binding.accelerator)?)
-            .map_err(|error| error.to_string())?;
+        let result = parse_shortcut_accelerator(&binding.accelerator).and_then(|shortcut| {
+            shortcut_manager.register(shortcut).map_err(|error| {
+                format!(
+                    "`{}` is not available. Another program may already use it. {error}",
+                    binding.accelerator
+                )
+            })
+        });
+        if let Err(message) = result {
+            runtime_log::log_runtime_error(&format!(
+                "global shortcut unavailable | action={:?} | error={message}",
+                binding.action
+            ));
+            issues.push(ShortcutIssue {
+                action: binding.action,
+                message,
+            });
+        }
     }
 
-    Ok(())
+    *app.state::<AppState>()
+        .shortcut_issues
+        .lock()
+        .map_err(|_| "failed to lock shortcut issues".to_string())? = issues.clone();
+    Ok(issues)
 }
 
 pub(crate) fn handle_shortcut_action(app: &AppHandle, action: ShortcutAction) {
@@ -247,14 +282,17 @@ pub(crate) fn handle_shortcut_action(app: &AppHandle, action: ShortcutAction) {
         ShortcutAction::OpenLauncher => {
             let _ = window::focus_launcher(app);
         }
-        ShortcutAction::ToggleMicrophone => {
-            if let Ok(snapshot) = with_core(app, AppCore::toggle_microphone) {
+        ShortcutAction::ToggleMicrophone => match with_core(app, AppCore::toggle_microphone) {
+            Ok(Some(snapshot)) => {
                 emit_recorder_state(app, &snapshot);
                 if let Err(error) = persist_settings(app) {
                     emit_runtime_error(app, &error);
                 }
             }
-        }
+            Ok(None) => emit_runtime_error(app, MICROPHONE_LOCKED_MESSAGE),
+            Err(error) => emit_runtime_error(app, &error),
+        },
+        ShortcutAction::TakeScreenshot => screenshot::start(app, screenshot::Trigger::Global),
     }
 }
 
@@ -267,8 +305,19 @@ pub fn run() {
         .manage(AppState {
             core: Mutex::new(AppCore::new(initial_settings, initial_shortcuts)),
             recorder: Mutex::new(None),
+            finalization: recording::FinalizationGate::default(),
             mic_check: Mutex::new(None),
+            shortcut_issues: Mutex::new(Vec::new()),
         })
+        .manage(screenshot::ScreenshotState::default())
+        // Must stay the first plugin: a second launch hands over its arguments and exits here.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if args.iter().any(|arg| arg == screenshot::CLI_FLAG) {
+                screenshot::start(app, screenshot::Trigger::Global);
+            } else {
+                let _ = window::focus_launcher(app);
+            }
+        }))
         .plugin(
             GlobalShortcutBuilder::new()
                 .with_handler(|app, shortcut, event| {
@@ -295,7 +344,14 @@ pub fn run() {
                 eprintln!("failed to register global shortcuts during startup: {error}");
             }
             tray::create(app.handle())?;
-            window::focus_launcher(app.handle())?;
+            if std::env::args().any(|arg| arg == screenshot::CLI_FLAG) {
+                if let Some(launcher) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
+                    launcher.hide()?;
+                }
+                screenshot::start(app.handle(), screenshot::Trigger::Global);
+            } else {
+                window::focus_launcher(app.handle())?;
+            }
             window::schedule_hud_window_prewarm(app.handle());
             schedule_macos_composite_selftest(app.handle());
             Ok(())
@@ -309,6 +365,9 @@ pub fn run() {
                 {
                     api.prevent_close();
                     let _ = window.hide();
+                } else if screenshot::is_overlay_label(window.label()) {
+                    api.prevent_close();
+                    screenshot::close_for_window(window.app_handle(), window.label());
                 }
             }
         })
@@ -319,6 +378,7 @@ pub fn run() {
             commands::bootstrap::get_capture_targets,
             commands::bootstrap::reset_shortcuts,
             commands::bootstrap::update_shortcut,
+            commands::bootstrap::get_shortcut_issues,
             commands::library::get_recent_recordings,
             commands::library::get_recording_preview_url,
             commands::library::open_recording,
@@ -334,6 +394,13 @@ pub fn run() {
             commands::recorder::stop_mic_check,
             commands::recorder::toggle_microphone,
             commands::recorder::toggle_recording,
+            commands::screenshot::start_screenshot,
+            commands::screenshot::get_screenshot_frame,
+            commands::screenshot::show_screenshot_overlay,
+            commands::screenshot::copy_screenshot,
+            commands::screenshot::save_screenshot,
+            commands::screenshot::cancel_screenshot,
+            commands::settings::pick_screenshot_directory,
             commands::settings::update_launch_on_login,
             commands::settings::update_show_hud_during_recording,
             commands::settings::update_capture_target,
@@ -356,8 +423,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            if let RunEvent::ExitRequested { .. } = event {
-                recording::finalize_active_recording_before_exit(app);
+            if let RunEvent::ExitRequested { code, api, .. } = event {
+                if recording::finalize_active_recording_before_exit(app, code.unwrap_or(0))
+                    == recording::ExitDecision::Deferred
+                {
+                    api.prevent_exit();
+                }
             }
         });
 }

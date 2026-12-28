@@ -17,6 +17,7 @@ interface SettingsPanelProps {
   settings: AppSettings
   onPickOutputDirectory: () => Promise<void>
   onUpdateThemeMode: (themeMode: ThemeMode) => void
+  onPickScreenshotDirectory: () => Promise<void>
   onUpdateCustomRegion: (
     regionX: number,
     regionY: number,
@@ -44,6 +45,7 @@ export function SettingsPanel({
   qualityPresets,
   settings,
   onPickOutputDirectory,
+  onPickScreenshotDirectory,
   onUpdateThemeMode,
   onUpdateCustomRegion,
   onUpdateLaunchOnLogin,
@@ -193,6 +195,34 @@ export function SettingsPanel({
               className="button button--secondary settings-panel__browse-button"
               onClick={() => {
                 void onPickOutputDirectory()
+              }}
+              type="button"
+            >
+              <FolderOpen aria-hidden="true" size={16} strokeWidth={1.9} />
+              Browse
+            </button>
+          </div>
+        </div>
+
+        <div className="settings-panel__group">
+          <label className="field-label" htmlFor="settings-screenshot-directory">
+            Screenshot Folder
+          </label>
+
+          <div className="settings-panel__field-row">
+            <input
+              className="text-input settings-panel__directory-input"
+              id="settings-screenshot-directory"
+              readOnly
+              title={settings.screenshotDirectory}
+              type="text"
+              value={settings.screenshotDirectory}
+            />
+            <button
+              aria-label="Browse for screenshot folder"
+              className="button button--secondary settings-panel__browse-button"
+              onClick={() => {
+                void onPickScreenshotDirectory()
               }}
               type="button"
             >

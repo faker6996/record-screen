@@ -78,6 +78,7 @@ pub fn toggle_microphone(
             .lock()
             .map_err(|_| "failed to lock app state".to_string())?;
         core.toggle_microphone()
+            .ok_or_else(|| crate::MICROPHONE_LOCKED_MESSAGE.to_string())?
     };
 
     emit_recorder_state(&app, &snapshot);

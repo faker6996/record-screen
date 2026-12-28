@@ -47,7 +47,7 @@ struct RegionSelectorInitialRegion {
     height: f64,
 }
 
-fn surface_initialization_script(surface: &str) -> String {
+pub(crate) fn surface_initialization_script(surface: &str) -> String {
     format!(
         "window.__RECORD_SCREEN_SURFACE__ = '{surface}'; window.__RECORD_SCREEN_PLATFORM__ = '{}';",
         crate::bootstrap::platform_name(),

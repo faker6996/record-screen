@@ -43,7 +43,8 @@ You can control the app from anywhere on your computer using these default short
 | 🔴 **Start / Stop Recording** | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> |
 | ⏸️ **Pause / Resume** | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
 | 🚀 **Show/Hide Launcher** | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd> |
-| 🎙️ **Mute / Unmute Mic** | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
+| 📸 **Take Screenshot** | <kbd>Print</kbd> (macOS: <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd>) |
+| 🎙️ **Mute / Unmute Mic** (before recording) | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
 
 ---
 

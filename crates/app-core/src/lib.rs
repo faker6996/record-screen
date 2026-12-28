@@ -307,9 +307,15 @@ impl AppCore {
         Some(self.current_snapshot())
     }
 
-    pub fn toggle_microphone(&mut self) -> RecorderSnapshot {
+    /// Returns `None` while a session is in progress: backends fix their audio sources at
+    /// startup, so flipping the setting would report a muted mic that is still being recorded.
+    pub fn toggle_microphone(&mut self) -> Option<RecorderSnapshot> {
+        if self.status != RecorderStatus::Idle {
+            return None;
+        }
+
         self.settings.mic_enabled = !self.settings.mic_enabled;
-        self.current_snapshot()
+        Some(self.current_snapshot())
     }
 
     pub fn update_microphone_enabled(&mut self, mic_enabled: bool) -> AppSettings {
@@ -366,6 +372,13 @@ impl AppCore {
     pub fn update_output_directory(&mut self, output_directory: String) -> AppSettings {
         if !output_directory.trim().is_empty() {
             self.settings.output_directory = output_directory;
+        }
+        self.settings.clone()
+    }
+
+    pub fn update_screenshot_directory(&mut self, screenshot_directory: String) -> AppSettings {
+        if !screenshot_directory.trim().is_empty() {
+            self.settings.screenshot_directory = screenshot_directory;
         }
         self.settings.clone()
     }
@@ -510,5 +523,44 @@ fn format_size(bytes: u64) -> String {
         format!("{:.2} GB", bytes as f64 / GB)
     } else {
         format!("{:.0} MB", bytes as f64 / MB)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppCore, RecorderStatus};
+
+    fn recording_core() -> AppCore {
+        let mut core = AppCore::default();
+        core.start_recording("Full desktop".to_string(), "/tmp/a.mp4".to_string(), None);
+        core
+    }
+
+    #[test]
+    fn microphone_toggles_while_idle() {
+        let mut core = AppCore::default();
+        let initial = core.settings().mic_enabled;
+        let snapshot = core.toggle_microphone().expect("idle toggle is allowed");
+        assert_eq!(snapshot.mic_enabled, !initial);
+        assert_eq!(core.settings().mic_enabled, !initial);
+    }
+
+    #[test]
+    fn microphone_is_locked_until_the_session_is_finished() {
+        let mut core = recording_core();
+        let initial = core.settings().mic_enabled;
+        assert!(core.toggle_microphone().is_none());
+
+        core.pause_recording().expect("recording can pause");
+        assert!(core.toggle_microphone().is_none());
+
+        core.begin_finalizing()
+            .expect("paused session can finalize");
+        assert_eq!(core.recorder_status(), RecorderStatus::Finalizing);
+        assert!(core.toggle_microphone().is_none());
+        assert_eq!(core.settings().mic_enabled, initial);
+
+        core.finish_recording(None);
+        assert!(core.toggle_microphone().is_some());
     }
 }

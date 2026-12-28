@@ -47,6 +47,18 @@
   font-size: 0.9rem;
 }
 
+/* Nested to outrank the default `.shortcut-panel__copy` paragraph styles. */
+.shortcut-panel__copy .shortcut-panel__issue {
+  margin-top: 8px;
+  color: var(--color-warning);
+  overflow-wrap: anywhere;
+}
+
+.shortcut-panel__copy .shortcut-panel__issue strong {
+  display: inline;
+  font-size: inherit;
+}
+
 .shortcut-panel__keys {
   display: flex;
   flex-wrap: wrap;

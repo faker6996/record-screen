@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import {
   AppWindow,
+  Camera,
   Clock3,
   Keyboard,
   Settings,
@@ -14,9 +15,11 @@ import { PermissionsPanel } from '../features/permissions/components/Permissions
 import { RecorderPanel } from '../features/recorder/components/RecorderPanel'
 import { RegionSelectorSurface } from '../features/recorder/components/RegionSelectorSurface'
 import { TargetPreviewSurface } from '../features/recorder/components/TargetPreviewSurface'
+import { ScreenshotSurface } from '../features/screenshot/components/ScreenshotSurface'
 import { RecentSessionsPanel } from '../features/library/components/RecentSessionsPanel'
 import { SettingsPanel } from '../features/settings/components/SettingsPanel'
 import { ShortcutPanel } from '../features/settings/components/ShortcutPanel'
+import { screenshotClient } from '../services/screenshot-client'
 import { useDesktopState } from '../hooks/use-desktop-state'
 import { useHudState } from '../hooks/use-hud-state'
 
@@ -190,6 +193,7 @@ function LauncherApp() {
     openRecording,
     pauseResume,
     pickOutputDirectory,
+    pickScreenshotDirectory,
     refreshPermissions,
     refreshRecentSessions,
     revealRecordingInFolder,
@@ -334,6 +338,7 @@ function LauncherApp() {
             hasSystemAudioSource={currentSnapshot.audioInputs.some((input) => input.kind === 'system')}
             onOpenRegionSelector={showRegionSelector}
             onPickOutputDirectory={pickOutputDirectory}
+            onPickScreenshotDirectory={pickScreenshotDirectory}
             onUpdateThemeMode={setThemeMode}
             onUpdateLaunchOnLogin={updateLaunchOnLogin}
             onUpdateOutputDirectory={updateOutputDirectory}
@@ -406,6 +411,15 @@ function LauncherApp() {
           <div className="launcher-sidebar__footer">
             <button
               className="button button--secondary launcher-sidebar__preview"
+              data-testid="launcher-screenshot-button"
+              onClick={() => void screenshotClient.start()}
+              type="button"
+            >
+              <Camera aria-hidden="true" size={15} strokeWidth={1.9} />
+              Take Screenshot
+            </button>
+            <button
+              className="button button--secondary launcher-sidebar__preview"
               onClick={() => void showHud()}
               type="button"
             >
@@ -475,6 +489,10 @@ export default function App() {
 
   if (surface === 'target-preview') {
     return <TargetPreviewApp />
+  }
+
+  if (surface === 'screenshot') {
+    return <ScreenshotSurface />
   }
 
   return <LauncherApp />
