@@ -897,11 +897,15 @@ fn build_runtime_foundation_objects(
 
 #[cfg(target_os = "windows")]
 fn run_native_recording_thread(
-    options: RecordingOptions,
+    mut options: RecordingOptions,
     started_at: SystemTime,
     output_path: std::path::PathBuf,
     stop_rx: Receiver<()>,
 ) -> Result<RecordingArtifact, CaptureError> {
+    // The microphone is on by default, which must not stop a PC without one from recording. One
+    // that is there but fails still reports its error, so that nobody loses their voice unnoticed.
+    options.mic_enabled = options.mic_enabled && super::native_audio_backend::has_microphone();
+
     if let Some(monitors) = desktop_composite_monitors(&options)? {
         return run_multi_monitor_native_recording_thread(
             options,

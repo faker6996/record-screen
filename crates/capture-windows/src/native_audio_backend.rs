@@ -18,8 +18,8 @@ use windows::{
         Foundation::RPC_E_CHANGED_MODE,
         Media::Audio::{
             AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
-            EDataFlow, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator,
-            MMDeviceEnumerator, eCapture, eConsole, eRender,
+            DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IMMDevice,
+            IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole, eRender,
         },
         System::Com::{
             CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
@@ -413,9 +413,7 @@ pub fn start_plan(
 }
 
 pub fn endpoint_report() -> Option<WindowsAudioEndpointReport> {
-    let output = crate::powershell(endpoint_probe_script())
-        .output()
-        .ok()?;
+    let output = crate::powershell(endpoint_probe_script()).output().ok()?;
 
     if !output.status.success() {
         return None;
@@ -1480,6 +1478,25 @@ RENDER	REALTEK-SPK	Speakers (Realtek Audio)
         assert!(start_plan.summary.contains("microphone route"));
     }
 }
+/// Whether any microphone is plugged in and enabled. `true` when Windows cannot tell.
+#[cfg(target_os = "windows")]
+pub fn has_microphone() -> bool {
+    let count = || -> Result<u32, String> {
+        let _com_scope = ComScope::init()?;
+        let describe = |error: windows::core::Error| error.message().to_string();
+        let enumerator: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(describe)?;
+        let devices = unsafe { enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) }
+            .map_err(describe)?;
+        let count = unsafe { devices.GetCount() }.map_err(describe)?;
+        // COM objects have to go before their scope.
+        drop(devices);
+        drop(enumerator);
+        Ok(count)
+    };
+    count().map_or(true, |count| count > 0)
+}
+
 #[cfg(target_os = "windows")]
 pub fn start_microphone_worker_for_input(
     selected_audio_input_id: &str,
