@@ -1,0 +1,27 @@
+﻿
+config: True
+rec 1 mic True stop +6198 bytes 1502127 : thread +924, mic known +924, capture ready +995, audio listed +995, writer ready +1508, first frame +1547, stop seen +6270, audio done +6271, capture closed +6281, finalized +6592 
+rec 2 mic False stop +6191 bytes 1780003 : thread +915, mic known +915, capture ready +962, audio listed +962, writer ready +976, first frame +1048, stop seen +6278, audio done +6278, capture closed +6287, finalized +6573 
+rec 3 mic True stop +6171 bytes 1780273 : thread +922, mic known +923, capture ready +972, audio listed +972, writer ready +985, first frame +1040, stop seen +6256, audio done +6256, capture closed +6266, finalized +6558 
+rec 4 mic False stop +6161 bytes 1511549 : thread +903, mic known +903, capture ready +950, audio listed +950, writer ready +963, first frame +1001, stop seen +6240, audio done +6240, capture closed +6248, finalized +6542 
+rec 5 mic True stop +6160 bytes 1509751 : thread +911, mic known +911, capture ready +961, audio listed +961, writer ready +974, first frame +1012, stop seen +6229, audio done +6230, capture closed +6235, finalized +6546 
+rec 6 mic False stop +6176 bytes 1509913 : thread +908, mic known +908, capture ready +955, audio listed +955, writer ready +968, first frame +1039, stop seen +6250, audio done +6250, capture closed +6256, finalized +6564 
+rec 7 mic True stop +6173 bytes 1779651 : thread +911, mic known +911, capture ready +960, audio listed +960, writer ready +973, first frame +1028, stop seen +6252, audio done +6252, capture closed +6263, finalized +6560 
+rec 8 mic False stop +6167 bytes 1510733 : thread +911, mic known +911, capture ready +960, audio listed +960, writer ready +973, first frame +1011, stop seen +6233, audio done +6233, capture closed +6238, finalized +6533 
+rec 9 mic True stop +6187 bytes 1780315 : thread +944, mic known +945, capture ready +994, audio listed +994, writer ready +1006, first frame +1079, stop seen +6263, audio done +6264, capture closed +6269, finalized +6553 
+rec 10 mic False stop +6170 bytes 1511265 : thread +918, mic known +919, capture ready +969, audio listed +969, writer ready +981, first frame +1040, stop seen +6245, audio done +6246, capture closed +6253, finalized +6559 
+rec 11 mic True stop +6173 bytes 1780203 : thread +919, mic known +919, capture ready +969, audio listed +969, writer ready +985, first frame +1025, stop seen +6253, audio done +6254, capture closed +6257, finalized +6560 
+rec 12 mic False stop +6182 bytes 1779217 : thread +947, mic known +948, capture ready +997, audio listed +997, writer ready +1010, first frame +1049, stop seen +6261, audio done +6261, capture closed +6268, finalized +6559 
+rec 13 mic True stop +6171 bytes 1510133 : thread +930, mic known +931, capture ready +979, audio listed +979, writer ready +992, first frame +1032, stop seen +6248, audio done +6249, capture closed +6254, finalized +6538 
+rec 14 mic False stop +6163 bytes 1779425 : thread +931, mic known +931, capture ready +982, audio listed +983, writer ready +996, first frame +1034, stop seen +6244, audio done +6244, capture closed +6250, finalized +6561 
+rec 15 mic True stop +6192 bytes 1511837 : thread +937, mic known +938, capture ready +988, audio listed +988, writer ready +1002, first frame +1040, stop seen +6262, audio done +6263, capture closed +6269, finalized +6563 
+rec 16 mic False stop +6171 bytes 1510651 : thread +967, mic known +968, capture ready +1019, audio listed +1019, writer ready +1032, first frame +1089, stop seen +6249, audio done +6249, capture closed +6255, finalized +6562 
+rec 17 mic True stop +6162 bytes 1510569 : thread +983, mic known +984, capture ready +1038, audio listed +1038, writer ready +1052, first frame +1092, stop seen +6237, audio done +6237, capture closed +6245, finalized +6532 
+rec 18 mic False stop +6176 bytes 1776922 : thread +1026, mic known +1027, capture ready +1081, audio listed +1082, writer ready +1097, first frame +1158, stop seen +6256, audio done +6256, capture closed +6265, finalized +6566 
+rec 19 mic True stop +6164 bytes 1778431 : thread +972, mic known +972, capture ready +1026, audio listed +1027, writer ready +1041, first frame +1080, stop seen +6242, audio done +6242, capture closed +6247, finalized +6551 
+rec 20 mic False stop +6170 bytes 1775427 : thread +987, mic known +988, capture ready +1044, audio listed +1044, writer ready +1059, first frame +1125, stop seen +6243, audio done +6244, capture closed +6250, finalized +6544 
+rec 21 mic True stop +6171 bytes 1777022 : thread +1013, mic known +1013, capture ready +1071, audio listed +1071, writer ready +1086, first frame +1125, stop seen +6247, audio done +6247, capture closed +6253, finalized +6544 
+rec 22 mic False stop +6171 bytes 1509770 : thread +942, mic known +942, capture ready +991, audio listed +991, writer ready +1004, first frame +1042, stop seen +6257, audio done +6257, capture closed +6262, finalized +6555 
+rec 23 mic True stop +6166 bytes 1779800 : thread +917, mic known +918, capture ready +966, audio listed +966, writer ready +979, first frame +1018, stop seen +6242, audio done +6243, capture closed +6249, finalized +6556 
+rec 24 mic False stop +6165 bytes 1781563 : thread +866, mic known +866, capture ready +915, audio listed +915, writer ready +927, first frame +965, stop seen +6243, audio done +6244, capture closed +6248, finalized +6562 
+stuck 0 of 24
