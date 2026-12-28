@@ -15,14 +15,14 @@ apps/desktop/src/styles/
     tokens.css           # Mau sac (dark/light), motion curves/durations, border-radius tokens
     base.css             # Reset, surface backgrounds, ::selection, caret-color, prefers-reduced-motion
   shared/
-    primitives.css       # .panel, .button, .chip, .pill, .text-input, .kbd, global :focus-visible
+    primitives.css       # .stage-page, .stage-header, .row-list/.row, .button, .segmented, .switch, .notice, .status-pill, .kbd
     combobox.css         # Custom accessible combobox + popover entrance animation
   blocks/
     launcher.css         # Shell 2 cot (sidebar + stage), loading/error states, custom scrollbar
-    recorder-panel.css   # Man hinh ghi hinh chinh, nut REC, timer, target/mic cards
+    recorder-panel.css   # Trang Record: 3 o chon nguon, dong ho, nut Start/Stop, muc am mic
     sessions-panel.css   # Danh sach clip gan day, video preview modal, confirm dialog
-    settings-panel.css   # Theme switcher, quality/output, behavior toggles, custom region inputs
-    shortcut-panel.css   # Danh sach phim tat toan cuc + inline shortcut editor
+    settings-panel.css   # O nhap thu muc, toa do vung quay
+    shortcut-panel.css   # Inline shortcut editor, canh bao phim bi chiem
     permissions-panel.css# Thanh tom tat quyen + danh sach kiem tra quyen he thong
     hud.css              # Cua so HUD noi khi dang quay
     region-selector.css  # Overlay keo chon vung quay tuy chinh
@@ -33,11 +33,13 @@ apps/desktop/src/styles/
 ## Design Tokens (`foundation/tokens.css`)
 
 - **Mau sac & Theme:** Luon dung semantic token (`--color-surface-*`, `--color-control-*`, `--color-border-*`, `--color-text-*`, `--color-accent`, `--color-success`, `--color-warning`, `--color-danger`) thay vi hardcode ma mau. Moi block phai hien thi ro rang o ca `body[data-theme='dark']` va `body[data-theme='light']`.
+- **Be mat phang:** Khong gradient, glow, blur hay nhan chu in hoa. Tach vung bang vien 1px hoac mau nen phang.
+- **Mau do chi danh cho viec quay:** `--color-record`, `--color-accent`. Muc dang chon, cong tac, nut chinh khac dung `--color-emphasis`; xoa dung `--color-danger`; focus dung `--color-focus-ring`.
 - **Border Radius:**
-  - `--radius-card: 16px` — card, row, container danh sach
-  - `--radius-control: 12px` — button, input, combobox trigger, icon action
-  - `--radius-modal: 22px` — modal dialog, top-level panel
-  - `--radius-pill: 999px` — status pill, toggle switch, nut REC
+  - `--radius-card: 12px` — card, row, container danh sach
+  - `--radius-control: 8px` — button, input, combobox trigger, icon action
+  - `--radius-modal: 14px` — modal dialog, top-level panel
+  - `--radius-pill: 999px` — status pill, toggle switch, HUD
 - **Motion Curves & Durations:**
   - `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)` — hover, press, toggle, dropdown, modal entrance
   - `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)` — chuyen dong doi xung
@@ -46,7 +48,8 @@ apps/desktop/src/styles/
 
 ## Typography & Hierarchy
 
-- **Mot tieu de duy nhat cho moi tab:** `App.tsx` render stage header (`<h1>` + mo ta) cho cac tab phu (`Recent`, `Settings`, `Shortcuts`, `Permissions`). Panel ben trong khong lap lai tieu de `<h3>` trung lap.
+- **Font dong goi san:** IBM Plex Sans (`@fontsource-variable/ibm-plex-sans`, co bo chu tieng Viet) nen moi may hien thi giong nhau.
+- **Mot tieu de duy nhat cho moi tab:** `StageHeader` render `<h1>` duy nhat cua trang: `App.tsx` dung cho cac tab phu, `RecorderPanel` va `ScreenshotPanel` tu render vi header co nut chuyen Record/Screenshot. Panel ben trong khong lap lai tieu de `<h3>` trung lap.
 - **Gioi han tracking & line-height:** Khong keo `letter-spacing` am hon `-0.03em` cho tieu de hay `-0.025em` cho timer; giu `line-height` tu `1.12` tro len de tranh cat dau/descender.
 - **Tabular numerals:** Dung `font-variant-numeric: tabular-nums` cho dong ho dem gio, phan tram mic, kich thuoc vung quay, dung luong file, so luong muc va `<kbd>`.
 - **Chong tran chu:** Cac nhan dong (ten cua so, thiet bi am thanh, ten file) phai co `min-width: 0` + `overflow: hidden; text-overflow: ellipsis; white-space: nowrap`.

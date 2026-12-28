@@ -2,6 +2,7 @@ import { startTransition, useEffect, useState } from 'react'
 import { desktopClient } from '../services/desktop-client'
 import { useRecordingCountdown } from './use-recording-countdown'
 import type { RecorderSnapshot } from '../types/desktop'
+import { errorMessage } from '../utils/error-message'
 
 function optimisticRecorderStart(recorder: RecorderSnapshot | null) {
   if (!recorder) {
@@ -104,11 +105,7 @@ export function useHudState() {
         }
 
         startTransition(() => {
-          setError(
-            loadError instanceof Error
-              ? loadError.message
-              : 'Unable to load HUD state.',
-          )
+          setError(errorMessage(loadError, 'Unable to load HUD state.'))
           setIsLoading(false)
         })
       }
@@ -199,11 +196,7 @@ export function useHudState() {
         }
       } catch (actionError) {
         startTransition(() => {
-          setError(
-            actionError instanceof Error
-              ? actionError.message
-              : 'Unable to pause or resume recording.',
-          )
+          setError(errorMessage(actionError, 'Unable to pause or resume recording.'))
         })
       }
     },
@@ -216,11 +209,7 @@ export function useHudState() {
         })
       } catch (actionError) {
         startTransition(() => {
-          setError(
-            actionError instanceof Error
-              ? actionError.message
-              : 'Unable to toggle microphone.',
-          )
+          setError(errorMessage(actionError, 'Unable to toggle microphone.'))
         })
       }
     },

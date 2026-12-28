@@ -54,7 +54,7 @@ export function TargetPreviewSurface() {
             <span className="target-preview__guide target-preview__guide--vertical" />
           </div>
           <div className="target-preview__badge" key={context.sequence}>
-            <span className="target-preview__eyebrow">Selected display</span>
+            <span className="target-preview__caption">Selected display</span>
             <span className="target-preview__title">{context.title}</span>
           </div>
         </>

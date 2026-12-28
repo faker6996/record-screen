@@ -75,6 +75,16 @@ const mockSnapshot: BootstrapSnapshot = {
       description: 'Record only the secondary display.',
     },
     {
+      id: 'window:terminal',
+      label: 'Window · Terminal',
+      description: '960 x 540 at 80, 80',
+    },
+    {
+      id: 'window:browser',
+      label: 'Window · Quarterly report – Firefox',
+      description: '1280 x 800 at 200, 120',
+    },
+    {
       id: 'region:custom',
       label: 'Custom region',
       description: 'Capture a reusable region at 160, 120 with size 1280 x 720.',

@@ -1,142 +1,55 @@
 .shortcut-panel {
-  width: min(100%, 920px);
   display: grid;
-  gap: 18px;
-  padding: 2px 0 12px;
-}
-
-.shortcut-panel__list {
-  display: grid;
-  border: 1px solid var(--color-border-soft);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-1);
-  overflow: hidden;
-}
-
-.shortcut-panel__item {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 16px;
-  align-items: center;
-  padding: 18px;
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.shortcut-panel__item:hover {
-  background: color-mix(in srgb, var(--color-surface-soft) 50%, transparent);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
 
 .shortcut-panel__item--editing {
-  align-items: start;
-  background: color-mix(in srgb, var(--color-surface-soft) 65%, transparent);
+  align-items: flex-start;
+  padding-block: 14px;
+  background: var(--color-surface-soft);
 }
 
-.shortcut-panel__copy {
-  min-width: 0;
-}
-
-.shortcut-panel__copy strong {
-  display: block;
-  font-size: 0.98rem;
-  font-weight: 600;
-}
-
-.shortcut-panel__copy p {
-  margin: 4px 0 0;
-  font-size: 0.9rem;
-}
-
-/* Nested to outrank the default `.shortcut-panel__copy` paragraph styles. */
-.shortcut-panel__copy .shortcut-panel__issue {
-  margin-top: 8px;
+.shortcut-panel__issue {
+  margin: 6px 0 0;
   color: var(--color-warning);
+  font-size: 0.84rem;
+  font-weight: 450;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-.shortcut-panel__copy .shortcut-panel__issue strong {
+/* Nested to outrank the block-level title inside `.row__copy`. */
+.shortcut-panel__issue strong {
   display: inline;
-  font-size: inherit;
-}
-
-.shortcut-panel__keys {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.shortcut-panel__row-actions {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .shortcut-panel__editor {
-  grid-column: 2 / -1;
+  width: 20rem;
+  flex: 0 0 auto;
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
 .shortcut-panel__capture {
   display: grid;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 540;
+}
+
+.shortcut-panel__editor-actions,
+.shortcut-panel__actions {
+  display: flex;
   gap: 8px;
 }
 
-.shortcut-panel__capture-input {
-  width: min(100%, 320px);
-}
-
-.shortcut-panel__editor-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
+.shortcut-panel__actions {
+  justify-content: flex-end;
 }
 
 .shortcut-panel__hint {
   margin: 0;
-  font-size: 0.9rem;
-}
-
-.shortcut-panel__divider {
-  position: absolute;
-  right: 18px;
-  bottom: 0;
-  left: 18px;
-  height: 1px;
-  background: color-mix(in srgb, var(--color-border-soft) 88%, transparent);
-}
-
-.shortcut-panel__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-@media (max-width: 720px) {
-  .shortcut-panel {
-    gap: 18px;
-    padding: 0;
-  }
-
-  .shortcut-panel__item {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .shortcut-panel__editor {
-    grid-column: auto;
-  }
-
-  .shortcut-panel__keys {
-    justify-content: flex-start;
-  }
-
-  .shortcut-panel__row-actions {
-    justify-content: flex-start;
-  }
-
-  .shortcut-panel__actions {
-    justify-content: stretch;
-  }
+  color: var(--text-muted);
+  font-size: 0.82rem;
 }

@@ -1,33 +1,71 @@
-import { AudioLines, LoaderCircle, Mic, Monitor, Pause, Play } from 'lucide-react'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { LoaderCircle, Pause, Play } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Accelerator } from '../../../components/Accelerator'
 import { Combobox } from '../../../components/Combobox'
+import { StageHeader } from '../../../components/StageHeader'
+import { Switch } from '../../../components/Switch'
 import { useMicCheck } from '../../../hooks/use-mic-check'
 import type {
+  AppSettings,
   AudioInputOption,
   CaptureTargetOption,
   RecorderSnapshot,
   RuntimeDiagnostics,
+  ShortcutBinding,
 } from '../../../types/desktop'
+import { SourceTiles, type SourceKind, type SourceTile } from './SourceTiles'
+
+const FULL_DESKTOP_TARGET_ID = 'full-desktop'
+const CUSTOM_REGION_TARGET_ID = 'region:custom'
+const WINDOW_TARGET_PREFIX = 'window:'
 
 interface RecorderPanelProps {
   audioInputs: AudioInputOption[]
   captureTargets: CaptureTargetOption[]
-  recorder: RecorderSnapshot
   diagnostics: RuntimeDiagnostics
+  modeSwitch: ReactNode
   onOpenRegionSelector: () => Promise<void>
   onPauseResume: () => Promise<void>
+  onPickOutputDirectory: () => Promise<void>
+  onToggleMicrophone: () => Promise<void>
+  onToggleRecording: () => Promise<void>
   onUpdateAudioInput: (audioInputId: string) => Promise<void>
   onUpdateCaptureTarget: (captureTargetId: string) => Promise<void>
+  onUpdateQualityPreset: (qualityPreset: string) => Promise<void>
   onUpdateRegionSourceCaptureTarget: (
     regionSourceCaptureTargetId: string,
   ) => Promise<void>
-  onToggleMicrophone: () => Promise<void>
-  onToggleRecording: () => Promise<void>
-  selectedAudioInputId: string
-  selectedCaptureTargetId: string
-  selectedRegionSourceCaptureTargetId: string
-  systemAudioEnabled: boolean
+  onUpdateSystemAudioEnabled: (enabled: boolean) => Promise<void>
+  platform: string
+  qualityPresets: string[]
+  recordShortcut: ShortcutBinding | null
+  recorder: RecorderSnapshot
   runtimeError: string | null
+  settings: AppSettings
+}
+
+function sourceKindOf(captureTargetId: string): SourceKind {
+  if (captureTargetId === CUSTOM_REGION_TARGET_ID) {
+    return 'region'
+  }
+
+  return captureTargetId.startsWith(WINDOW_TARGET_PREFIX) ? 'window' : 'desktop'
+}
+
+function qualityPresetLabel(preset: string) {
+  return preset.replace(' / ', ' · ')
+}
+
+/** Keeps a selection visible after its window or device has gone away. */
+function withSelected(
+  options: Array<{ value: string; label: string }>,
+  selectedId: string,
+  missingLabel: string,
+) {
+  return options.some((option) => option.value === selectedId)
+    ? options
+    : [{ value: selectedId, label: missingLabel }, ...options]
 }
 
 function parseElapsedSeconds(label: string, status: RecorderSnapshot['status']) {
@@ -62,29 +100,6 @@ function formatElapsed(totalSeconds: number) {
     .join(':')
 }
 
-function parseCustomRegionTargetSummary(targetLabel: string) {
-  const match = targetLabel.match(
-    /^Custom region(?:\s+[\u00b7•]\s+(-?\d+),\s*(-?\d+))?(?:\s+[\u00b7•]\s+(\d+)\s*x\s*(\d+))?/i,
-  )
-
-  if (!match) {
-    return null
-  }
-
-  const originX = Number.parseInt(match[1] ?? '', 10)
-  const originY = Number.parseInt(match[2] ?? '', 10)
-  const width = Number.parseInt(match[3] ?? '', 10)
-  const height = Number.parseInt(match[4] ?? '', 10)
-
-  return {
-    hasOrigin: Number.isFinite(originX) && Number.isFinite(originY),
-    height: Number.isFinite(height) ? height : null,
-    originX: Number.isFinite(originX) ? originX : null,
-    originY: Number.isFinite(originY) ? originY : null,
-    width: Number.isFinite(width) ? width : null,
-  }
-}
-
 function RecorderElapsed({
   label,
   status,
@@ -114,241 +129,31 @@ function RecorderElapsed({
     }
   }, [status])
 
-  if (status === 'paused') {
-    return <>Paused at {formatElapsed(displayElapsedSeconds)}</>
-  }
-
-  if (status === 'finalizing') {
-    return <>Finalizing {formatElapsed(displayElapsedSeconds)}</>
-  }
-
   return <>{formatElapsed(displayElapsedSeconds)}</>
 }
-
-const RecorderControlGrid = memo(function RecorderControlGrid({
-  captureTargetDescription,
-  captureTargetOptions,
-  customRegionSelected,
-  diagnostics,
-  isIdle,
-  microphoneInputOptions,
-  micCheckActive,
-  micCheckDisabled,
-  micCheckLabel,
-  micEnumerationUnavailable,
-  micLevelPercent,
-  onOpenRegionSelector,
-  onToggleMicrophone,
-  onUpdateAudioInput,
-  onUpdateCaptureTarget,
-  onUpdateRegionSourceCaptureTarget,
-  recorderMicEnabled,
-  regionSourceTargetOptions,
-  selectedAudioDescription,
-  selectedAudioInputId,
-  selectedCaptureTargetId,
-  selectedRegionSourceCaptureTargetId,
-  systemAudioEnabled,
-  toggleMicCheck,
-}: {
-  captureTargetDescription?: string
-  captureTargetOptions: Array<{ value: string; label: string }>
-  customRegionSelected: boolean
-  diagnostics: RuntimeDiagnostics
-  isIdle: boolean
-  microphoneInputOptions: Array<{ value: string; label: string }>
-  micCheckActive: boolean
-  micCheckDisabled: boolean
-  micCheckLabel: string
-  micEnumerationUnavailable: boolean
-  micLevelPercent: number
-  onOpenRegionSelector: () => Promise<void>
-  onToggleMicrophone: () => Promise<void>
-  onUpdateAudioInput: (audioInputId: string) => Promise<void>
-  onUpdateCaptureTarget: (captureTargetId: string) => Promise<void>
-  onUpdateRegionSourceCaptureTarget: (
-    regionSourceCaptureTargetId: string,
-  ) => Promise<void>
-  recorderMicEnabled: boolean
-  regionSourceTargetOptions: Array<{ value: string; label: string }>
-  selectedAudioDescription?: string
-  selectedAudioInputId: string
-  selectedCaptureTargetId: string
-  selectedRegionSourceCaptureTargetId: string
-  systemAudioEnabled: boolean
-  toggleMicCheck: () => Promise<void>
-}) {
-  return (
-    <div className="recorder-panel__control-grid">
-      <section className="recorder-panel__control-card">
-        <div className="recorder-panel__control-header">
-          <span className="metric-label recorder-panel__metric-label">
-            <Monitor aria-hidden="true" size={16} strokeWidth={1.9} />
-            Capture target
-          </span>
-        </div>
-        <Combobox
-          ariaLabel="Capture target"
-          className="recorder-panel__target-combobox"
-          disabled={!isIdle}
-          triggerTestId="recorder-capture-target-trigger"
-          onChange={(nextCaptureTargetId) => {
-            if (nextCaptureTargetId === 'region:custom') {
-              void onOpenRegionSelector()
-              return
-            }
-
-            void onUpdateCaptureTarget(nextCaptureTargetId)
-          }}
-          options={captureTargetOptions}
-          value={selectedCaptureTargetId}
-        />
-        <p className="subtle-copy recorder-panel__helper">{captureTargetDescription}</p>
-        {customRegionSelected && diagnostics.supportsCustomRegion ? (
-          <div className="recorder-panel__custom-region-actions">
-            <Combobox
-              ariaLabel="Custom region source display"
-              className="recorder-panel__target-combobox"
-              disabled={!isIdle}
-              onChange={(nextRegionSourceCaptureTargetId) => {
-                void onUpdateRegionSourceCaptureTarget(nextRegionSourceCaptureTargetId)
-              }}
-              options={regionSourceTargetOptions}
-              value={selectedRegionSourceCaptureTargetId}
-            />
-            <p className="subtle-copy recorder-panel__helper">
-              Choose which display to edit on, then move, resize, or redraw the
-              current region on that screen.
-            </p>
-            <button
-              className="button button--secondary"
-              disabled={!isIdle}
-              onClick={() => {
-                void onOpenRegionSelector()
-              }}
-              type="button"
-            >
-              Edit on screen
-            </button>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="recorder-panel__control-card">
-        <div className="recorder-panel__control-header recorder-panel__control-header--split">
-          <span className="metric-label recorder-panel__metric-label">
-            <Mic aria-hidden="true" size={16} strokeWidth={1.9} />
-            Audio input
-          </span>
-          <button
-            aria-label={recorderMicEnabled ? 'Disable audio capture' : 'Enable audio capture'}
-            aria-pressed={recorderMicEnabled}
-            className={`recorder-panel__switch ${
-              recorderMicEnabled ? 'recorder-panel__switch--active' : ''
-            }`}
-            data-testid="recorder-audio-toggle-button"
-            disabled={!isIdle}
-            onClick={() => void onToggleMicrophone()}
-            type="button"
-          >
-            <span className="recorder-panel__switch-thumb" />
-          </button>
-        </div>
-
-        <Combobox
-          ariaLabel="Audio input"
-          className="recorder-panel__target-combobox"
-          disabled={!recorderMicEnabled || !isIdle}
-          triggerTestId="recorder-audio-input-trigger"
-          onChange={(nextAudioInputId) => {
-            void onUpdateAudioInput(nextAudioInputId)
-          }}
-          options={microphoneInputOptions}
-          value={selectedAudioInputId}
-        />
-        <p className="subtle-copy recorder-panel__helper">
-          {systemAudioEnabled && diagnostics.supportsSystemAudio
-            ? `${selectedAudioDescription ?? 'Choose a microphone input.'} System audio will be mixed in from the current loopback source.`
-            : selectedAudioDescription ?? 'Choose a microphone input for narration.'}
-        </p>
-
-        {micEnumerationUnavailable ? (
-          <div
-            className="recorder-panel__warning"
-            role="status"
-            aria-live="polite"
-          >
-            <strong>Windows microphone unavailable</strong>
-            <p>
-              Recording will continue without microphone narration until
-              the native Windows audio runtime exposes a usable microphone
-              route.
-            </p>
-          </div>
-        ) : null}
-
-        <div className="recorder-panel__mic-check">
-          <div className="recorder-panel__mic-level">
-            <div className="recorder-panel__mic-level-copy">
-              <span>Input Level</span>
-              <span>{micLevelPercent}%</span>
-            </div>
-            <div className="recorder-panel__mic-level-track" aria-hidden="true">
-              <div
-                className={`recorder-panel__mic-level-fill ${
-                  micLevelPercent > 85
-                    ? 'recorder-panel__mic-level-fill--hot'
-                    : micLevelPercent > 65
-                      ? 'recorder-panel__mic-level-fill--warm'
-                      : ''
-                }`}
-                style={{ width: `${micLevelPercent}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="recorder-panel__mic-check-meta">
-            <span className="subtle-copy">{micCheckLabel}</span>
-            <button
-              className="button button--secondary recorder-panel__mic-check-button"
-              data-testid="recorder-mic-check-button"
-              disabled={micCheckDisabled}
-              onClick={() => void toggleMicCheck()}
-              type="button"
-            >
-              <AudioLines aria-hidden="true" size={16} strokeWidth={1.9} />
-              {micCheckActive ? 'Stop test' : 'Test input'}
-            </button>
-          </div>
-        </div>
-      </section>
-    </div>
-  )
-})
 
 export function RecorderPanel({
   audioInputs,
   captureTargets,
-  recorder,
   diagnostics,
+  modeSwitch,
   onOpenRegionSelector,
   onPauseResume,
-  onUpdateAudioInput,
-  onUpdateCaptureTarget,
-  onUpdateRegionSourceCaptureTarget,
+  onPickOutputDirectory,
   onToggleMicrophone,
   onToggleRecording,
-  selectedAudioInputId,
-  selectedCaptureTargetId,
-  selectedRegionSourceCaptureTargetId,
-  systemAudioEnabled,
+  onUpdateAudioInput,
+  onUpdateCaptureTarget,
+  onUpdateQualityPreset,
+  onUpdateRegionSourceCaptureTarget,
+  onUpdateSystemAudioEnabled,
+  platform,
+  qualityPresets,
+  recordShortcut,
+  recorder,
   runtimeError,
+  settings,
 }: RecorderPanelProps) {
-  const isPreparingRecording =
-    recorder.status === 'recording' &&
-    !recorder.canPause &&
-    recorder.activeEncoderLabel === null &&
-    recorder.pauseNote?.includes('preparing the native capture session') === true
   const {
     active: micCheckActive,
     error: micCheckError,
@@ -358,283 +163,498 @@ export function RecorderPanel({
     toggle: toggleMicCheck,
     stop: stopMicCheck,
   } = useMicCheck()
+  const lastTargetIds = useRef<Partial<Record<SourceKind, string>>>({})
 
+  const isPreparing =
+    recorder.status === 'recording' &&
+    !recorder.canPause &&
+    recorder.activeEncoderLabel === null &&
+    recorder.pauseNote?.includes('preparing the native capture session') === true
   const isIdle = recorder.status === 'idle'
   const isPaused = recorder.status === 'paused'
   const isFinalizing = recorder.status === 'finalizing'
   const pauseDisabled = !recorder.canPause || isFinalizing
-  const recordLabel = isIdle ? 'REC' : isFinalizing || isPreparingRecording ? 'WAIT' : 'STOP'
-  const recordVisualState = isPreparingRecording ? 'starting' : recorder.status
-  const selectedCaptureTarget = useMemo(
-    () => captureTargets.find((target) => target.id === selectedCaptureTargetId) ?? null,
-    [captureTargets, selectedCaptureTargetId],
-  )
-  const selectedAudioInput = useMemo(
-    () => audioInputs.find((input) => input.id === selectedAudioInputId) ?? null,
-    [audioInputs, selectedAudioInputId],
-  )
-  const microphoneOptions = useMemo(
-    () => audioInputs.filter((input) => input.kind !== 'system'),
-    [audioInputs],
-  )
-  const captureTargetOptions = useMemo(
-    () =>
-      captureTargets.map((target) => ({
+  const visualState = isPreparing ? 'starting' : recorder.status
+
+  const selectedTargetId = settings.captureTargetId
+  const sourceKind = sourceKindOf(selectedTargetId)
+  const targetsByKind = useMemo(() => {
+    const groups: Record<SourceKind, Array<{ value: string; label: string }>> = {
+      desktop: [],
+      window: [],
+      region: [],
+    }
+    for (const target of captureTargets) {
+      groups[sourceKindOf(target.id)].push({
         value: target.id,
-        label: target.label,
-      })),
-    [captureTargets],
-  )
-  const regionSourceTargetOptions = useMemo(
+        label: target.label.replace(/^Window\s+·\s+/, ''),
+      })
+    }
+    return groups
+  }, [captureTargets])
+  const displayCount = targetsByKind.desktop.filter(
+    (target) => target.value !== FULL_DESKTOP_TARGET_ID,
+  ).length
+  const windowCount = targetsByKind.window.length
+  const regionSupported =
+    diagnostics.supportsCustomRegion && targetsByKind.region.length > 0
+  const tiles: SourceTile[] = [
+    {
+      kind: 'desktop',
+      label: 'Desktop',
+      detail: displayCount > 1 ? `${displayCount} displays` : 'Entire screen',
+      disabled: false,
+    },
+    {
+      kind: 'window',
+      label: 'Window',
+      detail: windowCount > 0 ? `${windowCount} open` : 'None available',
+      disabled: windowCount === 0 && sourceKind !== 'window',
+    },
+    {
+      kind: 'region',
+      label: 'Region',
+      detail: regionSupported
+        ? `${settings.regionWidth} × ${settings.regionHeight}`
+        : 'Not supported here',
+      disabled: !regionSupported,
+    },
+  ]
+  // A region is drawn on one screen, so neither windows nor the entire desktop fit here.
+  const regionDisplayOptions = useMemo(
     () =>
       captureTargets
         .filter(
           (target) =>
-            target.id !== 'full-desktop' && target.id !== 'region:custom',
+            target.id !== FULL_DESKTOP_TARGET_ID && sourceKindOf(target.id) === 'desktop',
         )
-        .map((target) => ({
-          value: target.id,
-          label: target.label,
-        })),
+        .map((target) => ({ value: target.id, label: target.label })),
     [captureTargets],
   )
-  const selectedRegionSourceCaptureTargetValue =
-    regionSourceTargetOptions.find(
-      (target) => target.value === selectedRegionSourceCaptureTargetId,
+  const regionDisplayId =
+    regionDisplayOptions.find(
+      (target) => target.value === settings.regionSourceCaptureTargetId,
     )?.value ??
-    regionSourceTargetOptions[0]?.value ??
-    selectedRegionSourceCaptureTargetId
-  const microphoneInputOptions = useMemo(
+    regionDisplayOptions[0]?.value ??
+    settings.regionSourceCaptureTargetId
+
+  const selectedAudioInput =
+    audioInputs.find((input) => input.id === settings.audioInputId) ?? null
+  const microphoneOptions = useMemo(
     () =>
-      microphoneOptions.map((input) => ({
-        value: input.id,
-        label: input.label,
-      })),
-    [microphoneOptions],
+      audioInputs
+        .filter((input) => input.kind !== 'system')
+        .map((input) => ({ value: input.id, label: input.label })),
+    [audioInputs],
   )
-  const selectedAudioInputKind = selectedAudioInput?.kind ?? 'default'
-  const micLevelPercent = recorder.micEnabled ? Math.round(micLevel * 100) : 0
+  const systemInputSelected = selectedAudioInput?.kind === 'system'
   const micEnumerationUnavailable =
     selectedAudioInput?.id === 'default' &&
     audioInputs.length === 1 &&
     selectedAudioInput.description
       .toLowerCase()
       .includes('could not enumerate directshow microphone devices')
-  const audioStatusLabel = !recorder.micEnabled
-    ? 'Audio off'
-    : micEnumerationUnavailable
-      ? 'No mic detected'
-      : selectedAudioInput?.label ?? 'Default input'
-  const systemAudioSelected = selectedAudioInputKind === 'system'
   const micCheckDisabled =
     !recorder.micEnabled ||
     !micCheckSupported ||
     !isIdle ||
     micEnumerationUnavailable ||
-    systemAudioSelected
-  const micCheckLabel = micCheckError
-    ? micCheckError
-    : micCheckActive
-      ? hasSignal
-        ? 'Mic detected'
-        : 'Listening for input'
-      : systemAudioSelected
-        ? 'System audio sources do not use microphone level testing.'
-      : micEnumerationUnavailable
-        ? 'Windows could not inspect microphone devices yet.'
-      : recorder.micEnabled
-        ? selectedAudioInput?.label ?? 'Default input'
-        : 'Audio capture muted'
+    systemInputSelected
+  const micLevelPercent = recorder.micEnabled ? Math.round(micLevel * 100) : 0
+  const micStatus = !recorder.micEnabled
+    ? 'Audio off'
+    : micEnumerationUnavailable
+      ? 'No mic detected'
+      : micCheckError
+        ? 'Test failed'
+        : micCheckActive
+          ? hasSignal
+            ? `Mic detected, ${micLevelPercent}%`
+            : 'Listening…'
+          : null
+  const systemAudioSupported =
+    diagnostics.supportsSystemAudio &&
+    audioInputs.some((input) => input.kind === 'system')
+
+  const activePath = recorder.activeOutputPath ?? recorder.outputDirectory
+  const filenameStart =
+    Math.max(activePath.lastIndexOf('/'), activePath.lastIndexOf('\\')) + 1
+
   const title = isIdle
     ? 'Ready to Record'
-    : isPreparingRecording
+    : isPreparing
       ? 'Preparing Recorder'
-    : isPaused
-      ? 'Paused'
-      : isFinalizing
-        ? 'Finalizing'
-        : 'Recording'
-  const copy = isIdle
-    ? 'Select your target and start capturing.'
-    : isPreparingRecording
-      ? 'Starting the native capture session. You can stop now if you changed your mind.'
-    : isPaused
-      ? 'Capture is paused. Resume when you are ready.'
-      : isFinalizing
-        ? 'Writing the recording file. Wait a moment before starting another capture.'
-      : 'Recording is in progress. Stop when your session is complete.'
-  const customRegionSelected = selectedCaptureTargetId === 'region:custom'
-  const activeCustomRegionSummary = useMemo(
-    () => parseCustomRegionTargetSummary(recorder.activeTarget),
-    [recorder.activeTarget],
-  )
+      : isPaused
+        ? 'Paused'
+        : isFinalizing
+          ? 'Finalizing'
+          : 'Recording'
+  const description = isIdle
+    ? 'Choose what to capture, then start.'
+    : isPreparing
+      ? 'Starting the capture session. You can stop now if you changed your mind.'
+      : isPaused
+        ? 'Capture is paused. Resume when you are ready.'
+        : isFinalizing
+          ? 'Writing the recording file. Wait a moment before starting another one.'
+          : 'Everything below is locked until you stop.'
 
   useEffect(() => {
-    if (!isIdle && micCheckActive) {
+    if ((!isIdle || !recorder.micEnabled) && micCheckActive) {
       void stopMicCheck()
     }
-  }, [isIdle, micCheckActive, stopMicCheck])
+  }, [isIdle, micCheckActive, recorder.micEnabled, stopMicCheck])
+
+  function selectSource(kind: SourceKind) {
+    lastTargetIds.current[sourceKind] = selectedTargetId
+
+    if (kind === 'region') {
+      void onOpenRegionSelector()
+      return
+    }
+
+    if (kind === sourceKind) {
+      return
+    }
+
+    const options = targetsByKind[kind]
+    const nextTarget =
+      options.find((option) => option.value === lastTargetIds.current[kind]) ?? options[0]
+    if (nextTarget) {
+      void onUpdateCaptureTarget(nextTarget.value)
+    }
+  }
 
   return (
-    <section className="recorder-panel" aria-label="Recorder controls">
-      <header className="recorder-panel__intro">
-        <h2 className="recorder-panel__title">{title}</h2>
-        <p className="recorder-panel__copy">{copy}</p>
-        <div className="recorder-panel__status-row">
+    <section aria-label="Recorder controls" className="stage-page recorder-panel">
+      <StageHeader
+        aside={modeSwitch}
+        badge={
           <span
-            className={`recorder-panel__status-pill recorder-panel__status-pill--${recordVisualState}`}
+            className={`status-pill status-pill--${visualState}`}
             data-testid="recorder-status-pill"
           >
-            {isPreparingRecording ? 'starting' : recorder.status}
+            {visualState}
           </span>
-          <span className="recorder-panel__status-meta">{selectedCaptureTarget?.label}</span>
-          <span className="recorder-panel__status-meta">{audioStatusLabel}</span>
-          {systemAudioEnabled ? (
-            <span className="recorder-panel__status-meta">System audio on</span>
-          ) : null}
-        </div>
-      </header>
+        }
+        description={description}
+        title={title}
+      />
 
       {runtimeError ? (
-        <section className="recorder-panel__error" role="alert">
+        <section className="notice notice--danger" role="alert">
           <strong>Recorder issue</strong>
           <p>{runtimeError}</p>
         </section>
       ) : null}
 
-      <div className="recorder-panel__hero">
-        <div className="recorder-panel__record-shell">
-          <div
-            className={`recorder-panel__record-glow recorder-panel__record-glow--${recordVisualState}`}
-          />
-          <button
-            className={`recorder-panel__record-button recorder-panel__record-button--${recordVisualState}`}
-            data-testid="recorder-record-button"
-            disabled={isFinalizing}
-            onClick={() => void onToggleRecording()}
-            type="button"
-          >
-            {isPreparingRecording ? (
-              <span className="recorder-panel__record-core recorder-panel__record-core--starting">
-                <LoaderCircle aria-hidden="true" className="recorder-panel__loading-spinner" />
-              </span>
-            ) : (
-              <span className="recorder-panel__record-core" />
-            )}
-            <span className="recorder-panel__record-label">{recordLabel}</span>
-          </button>
-        </div>
+      {isIdle ? (
+        <>
+          <SourceTiles activeKind={sourceKind} onSelect={selectSource} tiles={tiles} />
 
-        {!isIdle ? (
-          <div className="recorder-panel__runtime">
-            <div className="recorder-panel__runtime-main">
-              {isPreparingRecording ? (
-                <strong className="recorder-panel__timer recorder-panel__timer--starting">
-                  <LoaderCircle aria-hidden="true" className="recorder-panel__loading-spinner" />
-                  <span>Preparing…</span>
-                </strong>
-              ) : (
-                <strong className="recorder-panel__timer">
-                  <RecorderElapsed
-                    key={`${recorder.activeOutputPath ?? 'idle'}:${recorder.status}:${recorder.elapsedLabel}`}
-                    label={recorder.elapsedLabel}
-                    status={recorder.status}
+          <div className="row-list">
+            {sourceKind === 'region' ? (
+              <div className="row">
+                <div className="row__copy">
+                  <strong>Region</strong>
+                  <span className="row__note">
+                    At {settings.regionX}, {settings.regionY}
+                  </span>
+                </div>
+                <div className="row__control">
+                  <Combobox
+                    ariaLabel="Custom region source display"
+                    className="row__combobox"
+                    onChange={(targetId) => {
+                      void onUpdateRegionSourceCaptureTarget(targetId)
+                    }}
+                    options={regionDisplayOptions}
+                    value={regionDisplayId}
                   />
-                </strong>
-              )}
-              {!isFinalizing ? (
+                  <button
+                    className="button button--secondary"
+                    onClick={() => void onOpenRegionSelector()}
+                    type="button"
+                  >
+                    Edit on screen
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="row">
+                <div className="row__copy">
+                  <strong>{sourceKind === 'window' ? 'Window' : 'Screen'}</strong>
+                </div>
+                <div className="row__control">
+                  <Combobox
+                    ariaLabel="Capture target"
+                    className="row__combobox"
+                    onChange={(targetId) => {
+                      void onUpdateCaptureTarget(targetId)
+                    }}
+                    options={withSelected(
+                      targetsByKind[sourceKind],
+                      selectedTargetId,
+                      sourceKind === 'window' ? 'Window was closed' : 'Display not found',
+                    )}
+                    triggerTestId="recorder-capture-target-trigger"
+                    value={selectedTargetId}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="row">
+              <div className="row__copy">
+                <strong>Microphone</strong>
+                {micStatus ? (
+                  <span aria-live="polite" className="row__note">
+                    {micStatus}
+                  </span>
+                ) : null}
+              </div>
+              <div className="row__control">
+                <Combobox
+                  ariaLabel="Audio input"
+                  className="row__combobox"
+                  disabled={!recorder.micEnabled}
+                  onChange={(audioInputId) => {
+                    void onUpdateAudioInput(audioInputId)
+                  }}
+                  options={withSelected(
+                    microphoneOptions,
+                    settings.audioInputId,
+                    selectedAudioInput?.label ?? 'Microphone not found',
+                  )}
+                  triggerTestId="recorder-audio-input-trigger"
+                  value={settings.audioInputId}
+                />
+                <span
+                  aria-label="Input level"
+                  aria-valuemax={100}
+                  aria-valuemin={0}
+                  aria-valuenow={micLevelPercent}
+                  className="recorder-panel__meter"
+                  role="meter"
+                >
+                  <span
+                    className={`recorder-panel__meter-fill ${
+                      micLevelPercent > 85 ? 'recorder-panel__meter-fill--hot' : ''
+                    }`}
+                    style={{ transform: `scaleX(${micLevelPercent / 100})` }}
+                  />
+                </span>
                 <button
-                  className={`recorder-panel__pause-button ${
-                    isPaused ? 'recorder-panel__pause-button--paused' : ''
-                  }`}
-                  data-testid="recorder-pause-button"
-                  disabled={pauseDisabled}
-                  onClick={() => void onPauseResume()}
-                  title={pauseDisabled ? recorder.pauseNote ?? 'Pause is unavailable' : undefined}
+                  className="button button--secondary recorder-panel__test-button"
+                  data-testid="recorder-mic-check-button"
+                  disabled={micCheckDisabled}
+                  onClick={() => void toggleMicCheck()}
                   type="button"
                 >
-                  {isPaused ? (
-                    <>
-                      <Play aria-hidden="true" size={18} strokeWidth={2} />
-                      <span>Resume</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pause aria-hidden="true" size={18} strokeWidth={2} />
-                      <span>Pause</span>
-                    </>
-                  )}
+                  {micCheckActive ? 'Stop test' : 'Test input'}
                 </button>
-              ) : null}
-              {pauseDisabled && recorder.pauseNote ? (
-                <span className="subtle-copy recorder-panel__helper">{recorder.pauseNote}</span>
-              ) : null}
-            </div>
-            {activeCustomRegionSummary ? (
-              <div className="recorder-panel__region-runtime" role="status" aria-live="polite">
-                <span className="recorder-panel__region-runtime-label">
-                  {isPaused ? 'Custom region paused' : 'Recording custom region'}
-                </span>
-                <strong className="recorder-panel__region-runtime-size">
-                  {activeCustomRegionSummary.width && activeCustomRegionSummary.height
-                    ? `${activeCustomRegionSummary.width} x ${activeCustomRegionSummary.height}`
-                    : 'Region locked in'}
-                </strong>
-                <span className="recorder-panel__region-runtime-meta">
-                  {activeCustomRegionSummary.hasOrigin
-                    ? `Origin ${activeCustomRegionSummary.originX}, ${activeCustomRegionSummary.originY}`
-                    : 'The selected region stays fixed while recording.'}
-                </span>
+                <Switch
+                  checked={recorder.micEnabled}
+                  label="Capture audio"
+                  onChange={() => void onToggleMicrophone()}
+                  testId="recorder-audio-toggle-button"
+                />
               </div>
+            </div>
+
+            <div className="row">
+              <label className="row__copy" htmlFor="recorder-system-audio">
+                <strong>System audio</strong>
+              </label>
+              <div className="row__control">
+                <span className="row__value row__value--muted">
+                  {systemAudioSupported
+                    ? 'Sound playing on this computer'
+                    : 'Not available on this computer'}
+                </span>
+                <Switch
+                  checked={settings.systemAudioEnabled && systemAudioSupported}
+                  disabled={!systemAudioSupported}
+                  id="recorder-system-audio"
+                  label="Record system audio"
+                  onChange={(enabled) => void onUpdateSystemAudioEnabled(enabled)}
+                />
+              </div>
+            </div>
+
+            <div className="row">
+              <div className="row__copy">
+                <strong>Quality</strong>
+              </div>
+              <div className="row__control">
+                <Combobox
+                  ariaLabel="Recording quality"
+                  className="row__combobox"
+                  onChange={(preset) => {
+                    void onUpdateQualityPreset(preset)
+                  }}
+                  options={qualityPresets.map((preset) => ({
+                    value: preset,
+                    label: qualityPresetLabel(preset),
+                  }))}
+                  value={settings.qualityPreset}
+                />
+              </div>
+            </div>
+
+            <div className="row">
+              <div className="row__copy">
+                <strong>Save to</strong>
+              </div>
+              <div className="row__control">
+                <span className="row__value" title={settings.outputDirectory}>
+                  {settings.outputDirectory}
+                </span>
+                <button
+                  aria-label="Change recording folder"
+                  className="button button--ghost button--small"
+                  onClick={() => void onPickOutputDirectory()}
+                  type="button"
+                >
+                  Change
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="recorder-panel__clock">
+            <strong className={`recorder-panel__timer recorder-panel__timer--${visualState}`}>
+              {isPreparing ? (
+                'Preparing…'
+              ) : (
+                <RecorderElapsed
+                  key={`${recorder.activeOutputPath ?? 'idle'}:${recorder.status}:${recorder.elapsedLabel}`}
+                  label={recorder.elapsedLabel}
+                  status={recorder.status}
+                />
+              )}
+            </strong>
+            {pauseDisabled && !isPreparing && !isFinalizing && recorder.pauseNote ? (
+              <p className="recorder-panel__pause-note">{recorder.pauseNote}</p>
             ) : null}
           </div>
-        ) : null}
-      </div>
 
-      <RecorderControlGrid
-        captureTargetDescription={selectedCaptureTarget?.description}
-        captureTargetOptions={captureTargetOptions}
-        customRegionSelected={customRegionSelected}
-        diagnostics={diagnostics}
-        isIdle={isIdle}
-        microphoneInputOptions={microphoneInputOptions}
-        micCheckActive={micCheckActive}
-        micCheckDisabled={micCheckDisabled}
-        micCheckLabel={micCheckLabel}
-        micEnumerationUnavailable={micEnumerationUnavailable}
-        micLevelPercent={micLevelPercent}
-        onOpenRegionSelector={onOpenRegionSelector}
-        onToggleMicrophone={onToggleMicrophone}
-        onUpdateAudioInput={onUpdateAudioInput}
-        onUpdateCaptureTarget={onUpdateCaptureTarget}
-        onUpdateRegionSourceCaptureTarget={onUpdateRegionSourceCaptureTarget}
-        recorderMicEnabled={recorder.micEnabled}
-        regionSourceTargetOptions={regionSourceTargetOptions}
-        selectedAudioDescription={selectedAudioInput?.description}
-        selectedAudioInputId={selectedAudioInputId}
-        selectedCaptureTargetId={selectedCaptureTargetId}
-        selectedRegionSourceCaptureTargetId={selectedRegionSourceCaptureTargetValue}
-        systemAudioEnabled={systemAudioEnabled}
-        toggleMicCheck={toggleMicCheck}
-      />
+          <dl className="row-list">
+            <div className="row">
+              <dt className="row__copy">Source</dt>
+              <dd className="row__value" title={recorder.activeTarget}>
+                {recorder.activeTarget}
+              </dd>
+            </div>
+            <div className="row">
+              <dt className="row__copy">Microphone</dt>
+              <dd className="row__value">
+                {!recorder.micEnabled
+                  ? 'Audio off'
+                  : micEnumerationUnavailable
+                    ? 'No mic detected'
+                    : selectedAudioInput?.label ?? 'Default input'}
+              </dd>
+            </div>
+            <div className="row">
+              <dt className="row__copy">System audio</dt>
+              <dd className="row__value">
+                {settings.systemAudioEnabled && systemAudioSupported ? 'On' : 'Off'}
+              </dd>
+            </div>
+            <div className="row">
+              <dt className="row__copy">Quality</dt>
+              <dd className="row__value" title={recorder.activeEncoderLabel ?? undefined}>
+                {qualityPresetLabel(recorder.qualityPreset)}
+                {recorder.activeEncoderLabel ? (
+                  <span className="row__aside">{recorder.activeEncoderLabel}</span>
+                ) : null}
+              </dd>
+            </div>
+            <div className="row">
+              <dt className="row__copy">File</dt>
+              <dd
+                className="row__value row__path"
+                data-testid="recorder-active-file"
+                title={activePath}
+              >
+                <span className="row__path-folder">
+                  {activePath.slice(0, filenameStart)}
+                </span>
+                <span className="row__path-name">{activePath.slice(filenameStart)}</span>
+              </dd>
+            </div>
+          </dl>
+        </>
+      )}
 
-      {recorder.activeOutputPath ? (
-        <div className="recorder-panel__active-file" data-testid="recorder-active-file">
-          <span className="metric-label">Active file</span>
-          <strong>{recorder.activeOutputPath}</strong>
-        </div>
+      {isIdle && (micCheckError || micEnumerationUnavailable) ? (
+        <section className="notice notice--warning" role="status">
+          <strong>
+            {micEnumerationUnavailable
+              ? 'Windows microphone unavailable'
+              : 'Microphone test failed'}
+          </strong>
+          <p>
+            {micEnumerationUnavailable
+              ? 'Recording will continue without microphone narration until Windows exposes a usable microphone.'
+              : micCheckError}
+          </p>
+        </section>
       ) : null}
 
-      <div className="recorder-panel__meta">
-        <span>{recorder.qualityPreset}</span>
-        {recorder.activeEncoderLabel ? (
-          <>
-            <span aria-hidden="true">•</span>
-            <span>{recorder.activeEncoderLabel}</span>
-          </>
+      <div className="recorder-panel__actions">
+        <button
+          className={`button button--large recorder-panel__record-button ${
+            isIdle ? 'button--record' : 'button--emphasis'
+          }`}
+          data-testid="recorder-record-button"
+          disabled={isFinalizing}
+          onClick={() => void onToggleRecording()}
+          type="button"
+        >
+          {isFinalizing || isPreparing ? (
+            <LoaderCircle
+              aria-hidden="true"
+              className="recorder-panel__spinner"
+              size={18}
+              strokeWidth={2}
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className={`recorder-panel__glyph ${
+                isIdle ? '' : 'recorder-panel__glyph--stop'
+              }`}
+            />
+          )}
+          {isIdle ? 'Start recording' : isFinalizing ? 'Saving…' : 'Stop recording'}
+          {recordShortcut && !isFinalizing ? (
+            <Accelerator accelerator={recordShortcut.accelerator} platform={platform} />
+          ) : null}
+        </button>
+
+        {!isIdle && !isFinalizing ? (
+          <button
+            className="button button--secondary button--large recorder-panel__pause-button"
+            data-testid="recorder-pause-button"
+            disabled={pauseDisabled}
+            onClick={() => void onPauseResume()}
+            title={
+              pauseDisabled ? recorder.pauseNote ?? 'Pause is unavailable' : undefined
+            }
+            type="button"
+          >
+            {isPaused ? (
+              <Play aria-hidden="true" size={17} strokeWidth={2} />
+            ) : (
+              <Pause aria-hidden="true" size={17} strokeWidth={2} />
+            )}
+            {isPaused ? 'Resume' : 'Pause'}
+          </button>
         ) : null}
-        <span aria-hidden="true">•</span>
-        <span>{recorder.outputDirectory}</span>
       </div>
     </section>
   )

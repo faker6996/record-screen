@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RecorderSnapshot } from '../types/desktop'
+import { errorMessage } from '../utils/error-message'
 
 interface UseRecordingCountdownOptions {
   onClearError?: () => void
@@ -82,11 +83,7 @@ export function useRecordingCountdown({
       await toggleRecordingNow()
       onClearError?.()
     } catch (error) {
-      onError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to start or stop the recorder.',
-      )
+      onError(errorMessage(error, 'Unable to start or stop the recorder.'))
     } finally {
       finishToggleAttempt()
       clearStartTimeout()
@@ -117,11 +114,7 @@ export function useRecordingCountdown({
         await toggleRecordingNow()
         onClearError?.()
       } catch (error) {
-        onError(
-          error instanceof Error
-            ? error.message
-            : 'Unable to stop the recorder.',
-        )
+        onError(errorMessage(error, 'Unable to stop the recorder.'))
       } finally {
         finishToggleAttempt()
       }

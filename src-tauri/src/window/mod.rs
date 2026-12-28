@@ -316,18 +316,26 @@ fn position_hud_window(app: &AppHandle, window: &tauri::WebviewWindow) -> Result
         .map_err(|error| error.to_string())
 }
 
+/// A region belongs to a display. Starting from a window means "the display we are on".
+fn region_display_target_id(target_id: &str) -> String {
+    if target_id.starts_with("window:") {
+        capture::FULL_DESKTOP_TARGET_ID.to_string()
+    } else {
+        target_id.to_string()
+    }
+}
+
 fn region_selector_context(app: &AppHandle) -> Result<RegionSelectorContext, String> {
     let main_window = app
         .get_webview_window(MAIN_WINDOW_LABEL)
         .ok_or_else(|| "main window is not available".to_string())?;
     let settings = with_core(app, |core| core.settings())?;
-    let preferred_target_id = {
-        if settings.capture_target_id == capture::CUSTOM_REGION_TARGET_ID {
-            settings.region_source_capture_target_id.clone()
+    let preferred_target_id =
+        region_display_target_id(if settings.capture_target_id == capture::CUSTOM_REGION_TARGET_ID {
+            &settings.region_source_capture_target_id
         } else {
-            settings.capture_target_id.clone()
-        }
-    };
+            &settings.capture_target_id
+        });
     let capture_target_id = if preferred_target_id == capture::FULL_DESKTOP_TARGET_ID {
         let monitor = main_window
             .current_monitor()
@@ -602,7 +610,9 @@ pub fn show_region_selector(app: &AppHandle) -> Result<(), String> {
     .initialization_script(&init_script)
     .inner_size(logical_width, logical_height)
     .position(logical_x, logical_y)
-    .visible(true)
+    // X11 window managers frame a window that is mapped before its "no decorations" hint
+    // arrives, and leave it shifted by that frame. On Linux it is shown further down.
+    .visible(!cfg!(target_os = "linux"))
     .focused(true)
     .resizable(false)
     .always_on_top(true)
@@ -617,9 +627,19 @@ pub fn show_region_selector(app: &AppHandle) -> Result<(), String> {
             .map_err(|error: TauriError| error.to_string())?;
     }
 
-    builder
+    let window = builder
         .build()
         .map_err(|error: TauriError| error.to_string())?;
+    if cfg!(target_os = "linux") {
+        window
+            .set_position(Position::Physical(PhysicalPosition::new(
+                context.origin_x,
+                context.origin_y,
+            )))
+            .map_err(|error| error.to_string())?;
+        window.show().map_err(|error| error.to_string())?;
+        window.set_focus().map_err(|error| error.to_string())?;
+    }
     Ok(())
 }
 
@@ -665,7 +685,11 @@ pub fn ensure_target_preview_window(app: &AppHandle) -> Result<(), String> {
     let window = builder
         .build()
         .map_err(|error: TauriError| error.to_string())?;
-    let _ = window.set_ignore_cursor_events(true);
+    // GTK has no native window before the first show, and tao panics when asked to change
+    // its input shape. `show_target_preview` sets this again once the window is visible.
+    if !cfg!(target_os = "linux") {
+        let _ = window.set_ignore_cursor_events(true);
+    }
     Ok(())
 }
 
@@ -720,8 +744,8 @@ pub fn show_target_preview(
             "window.__RECORD_SCREEN_TARGET_PREVIEW_CONTEXT__ = {payload}; window.dispatchEvent(new Event('record-screen:target-preview'));"
         );
         let _ = window.eval(&script);
-        let _ = window.set_ignore_cursor_events(true);
         window.show().map_err(|error| error.to_string())?;
+        let _ = window.set_ignore_cursor_events(true);
         #[cfg(target_os = "macos")]
         {
             if preview.style == crate::target_preview::PreviewStyle::Badge {
@@ -861,5 +885,17 @@ pub fn sync_hud_visibility(
                 hide_hud(app)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::region_display_target_id;
+
+    #[test]
+    fn a_region_is_never_anchored_to_a_window() {
+        assert_eq!(region_display_target_id("window:0x3a00004"), "full-desktop");
+        assert_eq!(region_display_target_id("monitor:DP-1"), "monitor:DP-1");
+        assert_eq!(region_display_target_id("full-desktop"), "full-desktop");
     }
 }

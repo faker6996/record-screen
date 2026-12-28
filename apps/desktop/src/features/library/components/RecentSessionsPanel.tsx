@@ -1,18 +1,18 @@
 import {
   AlertCircle,
-  CheckSquare,
+  Check,
   Download,
   FileVideo,
   FolderOpen,
   LoaderCircle,
   Play,
-  Square,
   Trash2,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { desktopClient } from '../../../services/desktop-client'
 import type { SessionSummary } from '../../../types/desktop'
+import { errorMessage } from '../../../utils/error-message'
 
 interface RecentSessionsPanelProps {
   onTrashRecordings: (recordingPaths: string[]) => Promise<void>
@@ -102,7 +102,7 @@ export function RecentSessionsPanel({
         return
       }
       const detail =
-        error instanceof Error ? error.message : 'Unable to prepare embedded playback.'
+        errorMessage(error, 'Unable to prepare embedded playback.')
       setPreviewState('error')
       setPreviewErrorDetail(detail)
       console.error('[recent-preview] unable to prepare preview url', {
@@ -167,9 +167,11 @@ export function RecentSessionsPanel({
     const message =
       mode === 'single'
         ? 'Move this recording to Trash?'
-        : mode === 'selected'
-          ? `Move ${recordingPaths.length} selected recordings to Trash?`
-          : `Move all ${recordingPaths.length} recordings to Trash?`
+        : recordingPaths.length === 1
+          ? 'Move 1 recording to Trash?'
+          : mode === 'selected'
+            ? `Move ${recordingPaths.length} selected recordings to Trash?`
+            : `Move all ${recordingPaths.length} recordings to Trash?`
 
     setPendingDelete({
       mode,
@@ -234,142 +236,134 @@ export function RecentSessionsPanel({
 
   return (
     <section className="sessions-panel">
-      <div className="sessions-panel__shell">
-        {sessions.length > 0 ? (
-          <div className="sessions-panel__header">
-            <p className="sessions-panel__count">
-              {selectedSessionIds.length > 0
-                ? `${selectedSessionIds.length} of ${sessions.length} selected`
-                : `${sessions.length} recording${sessions.length === 1 ? '' : 's'}`}
-            </p>
-            <div className="sessions-panel__bulk-actions">
-              <button
-                className="button button--secondary sessions-panel__bulk-button"
-                onClick={toggleSelectAll}
-                type="button"
-              >
-                {selectedSessionIds.length === sessions.length ? (
-                  <CheckSquare aria-hidden="true" size={16} strokeWidth={1.9} />
-                ) : (
-                  <Square aria-hidden="true" size={16} strokeWidth={1.9} />
-                )}
-                {selectedSessionIds.length === sessions.length ? 'Clear all' : 'Select all'}
-              </button>
-              <button
-                className="button button--secondary sessions-panel__bulk-button"
-                disabled={selectedSessionIds.length === 0 || isDeleting}
-                onClick={() => {
-                  const selectedPaths = sessions
-                    .filter((session) => selectedSessionIds.includes(session.id))
-                    .map((session) => session.location)
-                  requestTrash(selectedPaths, 'selected')
-                }}
-                type="button"
-              >
-                <Trash2 aria-hidden="true" size={16} strokeWidth={1.9} />
-                Delete selected
-              </button>
-              <button
-                className="button button--secondary sessions-panel__bulk-button sessions-panel__bulk-button--danger"
-                disabled={sessions.length === 0 || isDeleting}
-                onClick={() => {
-                  requestTrash(
-                    sessions.map((session) => session.location),
-                    'all',
-                  )
-                }}
-                type="button"
-              >
-                <Trash2 aria-hidden="true" size={16} strokeWidth={1.9} />
-                Delete all
-              </button>
-            </div>
+      {sessions.length > 0 ? (
+        <div className="sessions-panel__header">
+          <p className="sessions-panel__count">
+            {selectedSessionIds.length > 0
+              ? `${selectedSessionIds.length} of ${sessions.length} selected`
+              : `${sessions.length} recording${sessions.length === 1 ? '' : 's'}`}
+          </p>
+          <div className="sessions-panel__bulk-actions">
+            <button
+              className="button button--ghost button--small"
+              onClick={toggleSelectAll}
+              type="button"
+            >
+              {selectedSessionIds.length === sessions.length ? 'Clear selection' : 'Select all'}
+            </button>
+            <button
+              className="button button--ghost button--small sessions-panel__danger"
+              disabled={selectedSessionIds.length === 0 || isDeleting}
+              onClick={() => {
+                const selectedPaths = sessions
+                  .filter((session) => selectedSessionIds.includes(session.id))
+                  .map((session) => session.location)
+                requestTrash(selectedPaths, 'selected')
+              }}
+              type="button"
+            >
+              Delete selected
+            </button>
+            <button
+              className="button button--ghost button--small sessions-panel__danger"
+              disabled={isDeleting}
+              onClick={() => {
+                requestTrash(
+                  sessions.map((session) => session.location),
+                  'all',
+                )
+              }}
+              type="button"
+            >
+              Delete all
+            </button>
           </div>
-        ) : null}
+        </div>
+      ) : null}
 
-        {sessions.length === 0 ? (
-          <div className="sessions-panel__empty">
-            <FileVideo aria-hidden="true" size={28} strokeWidth={1.9} />
-            <strong>No recordings yet</strong>
-            <p className="subtle-copy">Start a clip and it will appear here.</p>
-          </div>
-        ) : (
-          <div className="sessions-panel__list">
-            {sessions.map((session) => {
-              const isActive = session.id === selectedSessionId
+      {sessions.length === 0 ? (
+        <div className="sessions-panel__empty">
+          <FileVideo aria-hidden="true" size={26} strokeWidth={1.7} />
+          <strong>No recordings yet</strong>
+          <p>Record something and the file will be listed here.</p>
+        </div>
+      ) : (
+        <div className="row-list">
+          {sessions.map((session) => {
+            const filename = filenameFromPath(session.location)
+            const isSelected = selectedSessionIds.includes(session.id)
 
-              return (
-                <article
-                  className={`sessions-panel__row ${
-                    isActive ? 'sessions-panel__row--active' : ''
-                  }`}
-                  key={session.id}
-                >
-                  <label className="sessions-panel__checkbox">
-                    <input
-                      aria-label={`Select ${filenameFromPath(session.location)}`}
-                      checked={selectedSessionIds.includes(session.id)}
-                      onChange={() => {
-                        toggleSessionSelection(session.id)
-                      }}
-                      type="checkbox"
-                    />
-                    <span aria-hidden="true" className="sessions-panel__checkbox-ui" />
-                  </label>
-
-                  <button
-                    className="sessions-panel__row-main"
-                    onClick={() => {
-                      void openPreview(session)
+            return (
+              <article
+                className={`row sessions-panel__row ${
+                  isSelected ? 'sessions-panel__row--selected' : ''
+                }`}
+                key={session.id}
+              >
+                <label className="sessions-panel__checkbox">
+                  <input
+                    aria-label={`Select ${filename}`}
+                    checked={isSelected}
+                    onChange={() => {
+                      toggleSessionSelection(session.id)
                     }}
+                    type="checkbox"
+                  />
+                  <span aria-hidden="true" className="sessions-panel__checkbox-ui">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                </label>
+
+                <button
+                  className="sessions-panel__row-main"
+                  onClick={() => {
+                    void openPreview(session)
+                  }}
+                  title={session.location}
+                  type="button"
+                >
+                  <strong>{filename}</strong>
+                  <span className="sessions-panel__date">{session.startedAt}</span>
+                  <span className="sessions-panel__size">{session.sizeLabel}</span>
+                </button>
+
+                <div className="sessions-panel__row-actions">
+                  <button
+                    aria-label={`Open folder for ${filename}`}
+                    className="icon-button"
+                    onClick={() => void onRevealRecordingInFolder(session.location)}
+                    title="Open folder"
                     type="button"
                   >
-                    <span className="sessions-panel__row-icon" aria-hidden="true">
-                      <FileVideo size={18} strokeWidth={1.9} />
-                    </span>
-                    <span className="sessions-panel__row-copy">
-                      <strong>{filenameFromPath(session.location)}</strong>
-                      <span>
-                        {session.startedAt} • {session.sizeLabel}
-                      </span>
-                    </span>
+                    <FolderOpen aria-hidden="true" size={17} strokeWidth={1.8} />
                   </button>
-
-                  <div className="sessions-panel__row-actions">
-                    <button
-                      aria-label={`Move ${filenameFromPath(session.location)} to Trash`}
-                      className="sessions-panel__row-action sessions-panel__row-action--danger"
-                      disabled={isDeleting}
-                      onClick={() => {
-                        requestTrash([session.location], 'single')
-                      }}
-                      type="button"
-                    >
-                      <Trash2 size={17} strokeWidth={1.9} />
-                    </button>
-                    <button
-                      aria-label={`Save ${filenameFromPath(session.location)} as`}
-                      className="sessions-panel__row-action"
-                      onClick={() => void onSaveRecordingCopy(session.location)}
-                      type="button"
-                    >
-                      <Download size={17} strokeWidth={1.9} />
-                    </button>
-                    <button
-                      aria-label={`Open folder for ${filenameFromPath(session.location)}`}
-                      className="sessions-panel__row-action"
-                      onClick={() => void onRevealRecordingInFolder(session.location)}
-                      type="button"
-                    >
-                      <FolderOpen size={17} strokeWidth={1.9} />
-                    </button>
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-        )}
-      </div>
+                  <button
+                    aria-label={`Save ${filename} as`}
+                    className="icon-button"
+                    onClick={() => void onSaveRecordingCopy(session.location)}
+                    title="Save as"
+                    type="button"
+                  >
+                    <Download aria-hidden="true" size={17} strokeWidth={1.8} />
+                  </button>
+                  <button
+                    aria-label={`Move ${filename} to Trash`}
+                    className="icon-button sessions-panel__danger"
+                    disabled={isDeleting}
+                    onClick={() => {
+                      requestTrash([session.location], 'single')
+                    }}
+                    title="Move to Trash"
+                    type="button"
+                  >
+                    <Trash2 aria-hidden="true" size={17} strokeWidth={1.8} />
+                  </button>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
 
       {selectedSession ? (
         <div
@@ -390,14 +384,14 @@ export function RecentSessionsPanel({
             <div className="sessions-panel__viewer-header">
               <div className="sessions-panel__viewer-title">
                 <strong>{filenameFromPath(selectedSession.location)}</strong>
-                <p className="subtle-copy">
-                  {selectedSession.startedAt} • {selectedSession.sizeLabel}
+                <p>
+                  {selectedSession.startedAt} · {selectedSession.sizeLabel}
                 </p>
               </div>
 
               <button
                 aria-label="Close preview"
-                className="sessions-panel__viewer-close"
+                className="icon-button"
                 onClick={() => {
                   closePreview()
                 }}
@@ -475,7 +469,7 @@ export function RecentSessionsPanel({
                     <div className="sessions-panel__video-error">
                       <AlertCircle aria-hidden="true" size={26} strokeWidth={1.9} />
                       <strong>Preview failed</strong>
-                      <p className="subtle-copy">
+                      <p>
                         {previewErrorDetail ?? 'Open the clip externally or open its folder.'}
                       </p>
                     </div>
@@ -495,7 +489,7 @@ export function RecentSessionsPanel({
                         ? 'Preview failed'
                         : 'Preview unavailable here'}
                   </strong>
-                  <p className="subtle-copy">
+                  <p>
                     {previewState === 'loading'
                       ? 'Loading the clip into the embedded player.'
                       : previewErrorDetail ?? 'Open the clip externally or open its folder.'}
@@ -506,7 +500,7 @@ export function RecentSessionsPanel({
 
             <div className="sessions-panel__viewer-actions">
               <button
-                className="button button--secondary sessions-panel__viewer-danger"
+                className="button button--ghost sessions-panel__danger sessions-panel__viewer-trash"
                 disabled={isDeleting}
                 onClick={() => {
                   requestTrash([selectedSession.location], 'single')
@@ -561,8 +555,8 @@ export function RecentSessionsPanel({
             className="sessions-panel__confirm-dialog"
             role="dialog"
           >
-            <strong>Move recordings to Trash</strong>
-            <p className="subtle-copy">{pendingDelete.message}</p>
+            <strong>Move to Trash</strong>
+            <p>{pendingDelete.message}</p>
             <div className="sessions-panel__confirm-actions">
               <button
                 className="button button--secondary"
@@ -575,7 +569,7 @@ export function RecentSessionsPanel({
                 Cancel
               </button>
               <button
-                className="button button--secondary sessions-panel__viewer-danger"
+                className="button button--danger"
                 disabled={isDeleting}
                 onClick={() => {
                   void confirmTrash()

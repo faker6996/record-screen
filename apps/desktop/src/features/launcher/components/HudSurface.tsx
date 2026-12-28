@@ -1,4 +1,4 @@
-import { LoaderCircle, Mic, MicOff, Move, Pause, Play, Square } from 'lucide-react'
+import { Circle, GripVertical, LoaderCircle, Mic, MicOff, Pause, Play, Square } from 'lucide-react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useEffect, useState } from 'react'
 import { desktopClient } from '../../../services/desktop-client'
@@ -114,7 +114,7 @@ export function HudSurface({
           data-tauri-drag-region
           title="Drag HUD"
         >
-          <span className={`status-dot status-${isPreparingRecording ? 'starting' : recorder.status}`} />
+          <span className={`hud__dot hud__dot--${isPreparingRecording ? 'starting' : recorder.status}`} />
           {isPreparingRecording ? (
             <strong className="hud__loading">
               <LoaderCircle aria-hidden="true" className="hud__loading-spinner" />
@@ -129,14 +129,12 @@ export function HudSurface({
           )}
         </div>
 
-        <div className="hud__divider" />
-
         <div className="hud__controls">
           <button
             aria-label={recorder.status === 'paused' ? 'Resume recording' : 'Pause recording'}
             aria-pressed={isPaused}
-            className={`button button--secondary hud__icon-button ${
-              isPaused ? 'hud__icon-button--active' : ''
+            className={`hud__button ${
+              isPaused ? 'hud__button--active' : ''
             }`}
             disabled={pauseDisabled}
             onClick={() => void onPauseResume()}
@@ -157,7 +155,7 @@ export function HudSurface({
           </button>
           <button
             aria-label={isIdle ? 'Start recording' : 'Stop recording'}
-            className={`button ${isIdle ? 'button--primary button--record' : 'button--primary button--stop'} hud__icon-button`}
+            className="hud__button hud__button--record"
             disabled={isFinalizing}
             onClick={() => void onToggleRecording()}
             title={
@@ -169,18 +167,17 @@ export function HudSurface({
             }
             type="button"
           >
-            <Square
-              aria-hidden="true"
-              fill="currentColor"
-              size={14}
-              strokeWidth={1.9}
-            />
+            {isIdle ? (
+              <Circle aria-hidden="true" fill="currentColor" size={12} strokeWidth={0} />
+            ) : (
+              <Square aria-hidden="true" fill="currentColor" size={12} strokeWidth={0} />
+            )}
           </button>
           <button
             aria-label={recorder.micEnabled ? 'Mute microphone' : 'Unmute microphone'}
             aria-pressed={recorder.micEnabled}
-            className={`button button--secondary hud__icon-button ${
-              recorder.micEnabled ? 'hud__icon-button--active' : ''
+            className={`hud__button ${
+              recorder.micEnabled ? 'hud__button--active' : ''
             }`}
             disabled={!isIdle}
             onClick={() => void onToggleMicrophone()}
@@ -201,11 +198,11 @@ export function HudSurface({
           </button>
           <div
             aria-label="Move HUD"
-            className="button button--secondary hud__icon-button hud__drag-handle"
+            className="hud__drag-handle"
             role="presentation"
             title="Move HUD"
           >
-            <Move aria-hidden="true" size={16} strokeWidth={1.9} />
+            <GripVertical aria-hidden="true" size={16} strokeWidth={1.9} />
           </div>
         </div>
       </section>

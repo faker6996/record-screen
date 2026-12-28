@@ -2,7 +2,6 @@ import {
   AlertCircle,
   CheckCircle2,
   RefreshCw,
-  Settings2,
   ShieldAlert,
 } from 'lucide-react'
 import type { PermissionCheck } from '../../../types/desktop'
@@ -12,6 +11,12 @@ interface PermissionsPanelProps {
   onOpenPermissionSettings: (permissionName: string) => Promise<void>
   onRefreshPermissions: () => Promise<void>
   onRequestPermission: (permissionName: string) => Promise<void>
+}
+
+const STATUS_LABELS: Record<PermissionCheck['status'], string> = {
+  granted: 'Granted',
+  pending: 'Needs access',
+  unsupported: 'Not supported',
 }
 
 function actionLabel(permissionName: string) {
@@ -40,73 +45,71 @@ export function PermissionsPanel({
 
   return (
     <section className="permissions-panel">
-      <article className="permissions-panel__summary-bar">
-        <div className="permissions-panel__summary-copy">
-          <strong>{pendingCount === 0 ? 'All permissions ready' : 'Setup needed'}</strong>
-          <div className="permissions-panel__hero-pills">
-            <span className="pill pill-granted">
-              <CheckCircle2 aria-hidden="true" size={14} strokeWidth={1.9} />
-              {grantedCount} granted
-            </span>
-            <span className={`pill pill-${pendingCount === 0 ? 'granted' : 'pending'}`}>
-              <AlertCircle aria-hidden="true" size={14} strokeWidth={1.9} />
-              {pendingCount === 0 ? 'All clear' : `${pendingCount} pending`}
-            </span>
-          </div>
-        </div>
-
+      <div className="permissions-panel__summary">
+        <p>
+          <strong>
+            {pendingCount > 0
+              ? 'Setup needed'
+              : grantedCount === permissions.length
+                ? 'Everything is ready'
+                : 'No action needed'}
+          </strong>
+          <span>
+            {grantedCount} of {permissions.length} granted
+          </span>
+        </p>
         <button
-          className="button button--secondary"
+          className="button button--ghost button--small"
           onClick={() => void onRefreshPermissions()}
           type="button"
         >
-          <RefreshCw aria-hidden="true" size={16} strokeWidth={1.9} />
+          <RefreshCw aria-hidden="true" size={15} strokeWidth={1.9} />
           Refresh
         </button>
-      </article>
+      </div>
 
-      <div className="permissions-panel__list">
+      <div className="row-list">
         {permissions.map((permission) => (
-          <article className="permissions-panel__item" key={permission.name}>
-            <div className="permissions-panel__headline">
-              <div className="permissions-panel__status-mark">
-                <span
-                  className={`permissions-panel__status-icon permissions-panel__status-icon--${permission.status}`}
-                  aria-hidden="true"
-                >
-                  {permission.status === 'granted' ? (
-                    <CheckCircle2 size={18} strokeWidth={1.9} />
-                  ) : permission.status === 'pending' ? (
-                    <AlertCircle size={18} strokeWidth={1.9} />
-                  ) : (
-                    <ShieldAlert size={18} strokeWidth={1.9} />
-                  )}
-                </span>
-                <strong>{permission.name}</strong>
-              </div>
-              <span className={`pill pill-${permission.status}`}>{permission.status}</span>
+          <article className="row permissions-panel__item" key={permission.name}>
+            <span
+              aria-hidden="true"
+              className={`permissions-panel__icon permissions-panel__icon--${permission.status}`}
+            >
+              {permission.status === 'granted' ? (
+                <CheckCircle2 size={19} strokeWidth={1.9} />
+              ) : permission.status === 'pending' ? (
+                <AlertCircle size={19} strokeWidth={1.9} />
+              ) : (
+                <ShieldAlert size={19} strokeWidth={1.9} />
+              )}
+            </span>
+            <div className="row__copy row__copy--wide">
+              <strong>{permission.name}</strong>
+              <p className="row__note">{permission.guidance}</p>
+              {permission.status === 'pending' ? (
+                <div className="permissions-panel__actions">
+                  <button
+                    className="button button--emphasis button--small"
+                    onClick={() => void onRequestPermission(permission.name)}
+                    type="button"
+                  >
+                    {actionLabel(permission.name)}
+                  </button>
+                  <button
+                    className="button button--secondary button--small"
+                    onClick={() => void onOpenPermissionSettings(permission.name)}
+                    type="button"
+                  >
+                    Open system settings
+                  </button>
+                </div>
+              ) : null}
             </div>
-            <p>{permission.guidance}</p>
-            {permission.status === 'pending' ? (
-              <div className="permissions-panel__actions">
-                <button
-                  className="button button--secondary"
-                  onClick={() => void onRequestPermission(permission.name)}
-                  type="button"
-                >
-                  <ShieldAlert aria-hidden="true" size={16} strokeWidth={1.9} />
-                  {actionLabel(permission.name)}
-                </button>
-                <button
-                  className="button button--secondary"
-                  onClick={() => void onOpenPermissionSettings(permission.name)}
-                  type="button"
-                >
-                  <Settings2 aria-hidden="true" size={16} strokeWidth={1.9} />
-                  Open settings
-                </button>
-              </div>
-            ) : null}
+            <span
+              className={`permissions-panel__status permissions-panel__status--${permission.status}`}
+            >
+              {STATUS_LABELS[permission.status]}
+            </span>
           </article>
         ))}
       </div>

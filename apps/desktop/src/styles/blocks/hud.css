@@ -1,46 +1,36 @@
+/* Always the dark palette: the HUD floats over arbitrary content. */
 .hud {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
   padding: 4px;
-  overflow: hidden;
-  background: transparent;
 }
 
 .hud__card {
+  /* Fixed, so the buttons stay put and a transparent window has nothing stale to clear. */
+  width: 278px;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  width: fit-content;
-  max-width: none;
-  padding: 0;
-  overflow: visible;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
+  gap: 10px;
+  padding: 5px 5px 5px 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-1);
+  color: var(--text-main);
   cursor: move;
 }
 
 .hud__elapsed {
+  min-height: 32px;
+  flex: 1 1 0;
   display: flex;
-  gap: 7px;
   align-items: center;
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-  min-height: 30px;
-  padding: 0 10px 0 8px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-border-soft) 72%, transparent);
-  background: color-mix(in srgb, var(--color-bg-overlay) 70%, transparent);
-  backdrop-filter: blur(6px);
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--color-shadow) 20%, transparent);
+  gap: 9px;
+  user-select: none;
 }
 
 .hud__elapsed strong {
-  font-size: 0.92rem;
-  font-weight: 640;
-  letter-spacing: 0.02em;
+  font-size: 0.95rem;
+  font-weight: 580;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud__loading {
@@ -50,45 +40,44 @@
 }
 
 .hud__loading-spinner {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   animation: hud-spin 1s linear infinite;
 }
 
-.hud__drag-region {
-  cursor: move;
-  user-select: none;
+.hud__dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-pill);
+  background: var(--color-warning);
 }
 
-.hud__drag-handle {
-  cursor: move;
-  user-select: none;
+.hud__dot--idle {
+  background: var(--color-text-tertiary);
+}
+
+.hud__dot--recording {
+  background: var(--color-accent);
+  animation: hud-recording-pulse 1.6s var(--ease-in-out) infinite;
 }
 
 .hud__controls {
   display: flex;
-  gap: 4px;
   align-items: center;
-  min-width: 0;
+  gap: 2px;
   cursor: default;
-  min-height: 30px;
-  padding: 2px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-border-soft) 72%, transparent);
-  background: color-mix(in srgb, var(--color-bg-overlay) 70%, transparent);
-  backdrop-filter: blur(6px);
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--color-shadow) 20%, transparent);
 }
 
-.hud__divider {
-  display: none;
-}
-
-.hud__icon-button {
-  min-width: 26px;
-  min-height: 26px;
+.hud__button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
   padding: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-secondary);
   transition:
     background var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out),
@@ -96,129 +85,41 @@
     transform var(--duration-fast) var(--ease-out);
 }
 
-.hud__icon-button:active:not(:disabled) {
+.hud__button:hover:not(:disabled) {
+  background: var(--color-surface-strong);
+  color: var(--text-main);
+}
+
+.hud__button:active:not(:disabled) {
   transform: scale(0.94);
 }
 
-.hud__action-button {
-  min-height: 28px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+.hud__button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
-.hud__icon-button.button--secondary {
-  background: transparent;
-  border: 0;
-  color: var(--color-text-secondary);
+.hud__button--active {
+  color: var(--text-main);
 }
 
-.hud__action-button.button--secondary {
-  background: var(--color-surface-soft);
-  border: 1px solid var(--color-border-soft);
-  color: var(--color-text-primary);
+.hud__button--record,
+.hud__button--record:hover:not(:disabled) {
+  background: var(--color-record);
+  color: var(--color-text-on-accent);
 }
 
-.hud__icon-button.button--secondary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-surface-soft) 84%, transparent);
-  color: var(--color-text-primary);
+.hud__button--record:hover:not(:disabled) {
+  background: var(--color-record-hover);
 }
 
-.hud__action-button.button--secondary:hover:not(:disabled) {
-  background: var(--color-control-bg-hover);
-}
-
-.hud__action-button.button--secondary:disabled {
-  opacity: 0.42;
-}
-
-.hud__icon-button--active.button--secondary {
-  color: var(--color-text-primary);
-}
-
-.hud__icon-button.button--secondary:disabled {
-  opacity: 0.42;
-}
-
-.hud__icon-button.button--primary {
-  min-width: 26px;
-  min-height: 26px;
-  border-radius: 999px;
-  box-shadow: none;
-}
-
-.hud__icon-button.button--primary svg {
-  width: 11px;
-  height: 11px;
-}
-
-.hud .status-dot {
-  width: 8px;
-  height: 8px;
-  margin-top: 0;
-  box-shadow: none;
-}
-
-.hud .status-recording {
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-danger) 20%, transparent);
-  animation: hud-recording-pulse 1.4s ease-in-out infinite;
-}
-
-.hud .status-starting,
-.hud .status-paused {
-  background: var(--color-warning);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-warning) 20%, transparent);
-}
-
-.hud .status-finalizing {
-  background: var(--color-warning);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-warning) 18%, transparent);
-}
-
-.hud .status-idle {
-  background: var(--color-text-tertiary);
-  box-shadow: none;
-}
-
-body[data-surface='hud'][data-platform='linux'] .hud {
-  padding: 2px;
-}
-
-body[data-surface='hud'][data-platform='linux'] .hud__card {
-  gap: 6px;
-  padding: 3px 5px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(18, 18, 22, 0.88);
-  box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-body[data-surface='hud'][data-platform='linux'] .hud__elapsed,
-body[data-surface='hud'][data-platform='linux'] .hud__controls {
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  backdrop-filter: none;
-  box-shadow: none;
-}
-
-body[data-surface='hud'][data-platform='linux'] .hud__icon-button.button--secondary {
-  color: color-mix(in srgb, var(--color-text-primary) 78%, transparent);
-}
-
-body[data-surface='hud'][data-platform='linux'] .hud__icon-button.button--secondary:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.07);
-}
-
-body[data-surface='hud'][data-platform='linux'] .hud__icon-button--active.button--secondary {
-  background: rgba(255, 255, 255, 0.07);
+.hud__drag-handle {
+  width: 22px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-tertiary);
+  cursor: move;
 }
 
 @keyframes hud-recording-pulse {
@@ -228,15 +129,11 @@ body[data-surface='hud'][data-platform='linux'] .hud__icon-button--active.button
   }
 
   50% {
-    opacity: 0.55;
+    opacity: 0.45;
   }
 }
 
 @keyframes hud-spin {
-  from {
-    transform: rotate(0deg);
-  }
-
   to {
     transform: rotate(360deg);
   }

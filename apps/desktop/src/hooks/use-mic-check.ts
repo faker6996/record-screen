@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { desktopClient } from '../services/desktop-client'
 import type { MicCheckSnapshot } from '../types/desktop'
+import { errorMessage } from '../utils/error-message'
 
 interface MicCheckState {
   active: boolean
@@ -47,7 +48,7 @@ export function useMicCheck() {
         ...current,
         active: false,
         error:
-          error instanceof Error ? error.message : 'Unable to stop microphone test.',
+          errorMessage(error, 'Unable to stop microphone test.'),
         hasSignal: false,
         level: 0,
       }))
@@ -71,9 +72,7 @@ export function useMicCheck() {
         ...current,
         active: false,
         error:
-          error instanceof Error
-            ? error.message
-            : 'Unable to access the selected microphone.',
+          errorMessage(error, 'Unable to access the selected microphone.'),
         hasSignal: false,
         level: 0,
       }))

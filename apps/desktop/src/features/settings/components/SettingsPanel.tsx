@@ -1,21 +1,21 @@
-import {
-  FolderOpen,
-  MoonStar,
-  SunMedium,
-} from 'lucide-react'
+import { MoonStar, SunMedium } from 'lucide-react'
 import { useMemo, useRef } from 'react'
 import { Combobox } from '../../../components/Combobox'
+import { Segmented } from '../../../components/Segmented'
+import { Switch } from '../../../components/Switch'
 import type { AppSettings, RuntimeDiagnostics } from '../../../types/desktop'
 
 type ThemeMode = 'dark' | 'light'
 
 interface SettingsPanelProps {
+  about: string
   diagnostics: RuntimeDiagnostics
   hasSystemAudioSource: boolean
   onOpenRegionSelector: () => Promise<void>
   qualityPresets: string[]
   settings: AppSettings
   onPickOutputDirectory: () => Promise<void>
+  onPreviewHud: () => Promise<void>
   onUpdateThemeMode: (themeMode: ThemeMode) => void
   onPickScreenshotDirectory: () => Promise<void>
   onUpdateCustomRegion: (
@@ -33,12 +33,11 @@ interface SettingsPanelProps {
 }
 
 function qualityPresetLabel(preset: string) {
-  return preset
-    .replace(' / ', ' · ')
-    .replace('fps', ' fps')
+  return preset.replace(' / ', ' · ')
 }
 
 export function SettingsPanel({
+  about,
   diagnostics,
   hasSystemAudioSource,
   onOpenRegionSelector,
@@ -46,6 +45,7 @@ export function SettingsPanel({
   settings,
   onPickOutputDirectory,
   onPickScreenshotDirectory,
+  onPreviewHud,
   onUpdateThemeMode,
   onUpdateCustomRegion,
   onUpdateLaunchOnLogin,
@@ -72,7 +72,7 @@ export function SettingsPanel({
   const systemAudioUnavailableReason = !diagnostics.supportsSystemAudio
     ? diagnostics.systemAudioNote
     : !hasSystemAudioSource
-      ? 'No usable system-audio loopback source is exposed on this machine right now.'
+      ? 'This computer has no system-audio source to record right now.'
       : null
   const systemAudioToggleDisabled = systemAudioUnavailableReason !== null
   const customRegionDisabled = !diagnostics.supportsCustomRegion
@@ -114,303 +114,262 @@ export function SettingsPanel({
   }
 
   return (
-    <section className="settings-panel">
-      <div className="settings-panel__appearance-bar">
-        <div className="settings-panel__toggle-copy">
-          <strong>Appearance</strong>
-          <p>Switch between dark and light interface surfaces.</p>
+    <div className="settings-panel">
+      <section className="settings-panel__section">
+        <h2 className="section-title">General</h2>
+        <div className="row-list">
+          <div className="row">
+            <div className="row__copy row__copy--wide">
+              <strong>Appearance</strong>
+            </div>
+            <div className="row__control row__control--end">
+              <Segmented
+                ariaLabel="Theme mode"
+                onChange={onUpdateThemeMode}
+                options={[
+                  {
+                    value: 'dark',
+                    label: 'Dark',
+                    icon: <MoonStar aria-hidden="true" size={15} strokeWidth={1.9} />,
+                  },
+                  {
+                    value: 'light',
+                    label: 'Light',
+                    icon: <SunMedium aria-hidden="true" size={15} strokeWidth={1.9} />,
+                  },
+                ]}
+                value={themeMode}
+              />
+            </div>
+          </div>
+          <div className="row">
+            <label className="row__copy row__copy--wide" htmlFor="settings-launch-on-login">
+              <strong>Launch on login</strong>
+              <span className="row__note">Starts quietly in the system tray.</span>
+            </label>
+            <div className="row__control row__control--end">
+              <Switch
+                checked={settings.launchOnLogin}
+                id="settings-launch-on-login"
+                label="Launch on login"
+                onChange={(enabled) => void onUpdateLaunchOnLogin(enabled)}
+              />
+            </div>
+          </div>
+          <div className="row">
+            <label className="row__copy row__copy--wide" htmlFor="settings-show-hud">
+              <strong>Show HUD while recording</strong>
+              <span className="row__note">A small floating bar with the timer, pause and stop.</span>
+            </label>
+            <div className="row__control row__control--end">
+              <button
+                aria-label="Preview HUD"
+                className="button button--ghost button--small"
+                onClick={() => void onPreviewHud()}
+                type="button"
+              >
+                Preview
+              </button>
+              <Switch
+                checked={settings.showHudDuringRecording}
+                id="settings-show-hud"
+                label="Show HUD while recording"
+                onChange={(enabled) => void onUpdateShowHudDuringRecording(enabled)}
+              />
+            </div>
+          </div>
         </div>
+      </section>
 
-        <div className="settings-panel__theme-switcher" role="group" aria-label="Theme mode">
-          <button
-            aria-pressed={themeMode === 'dark'}
-            className={`settings-panel__theme-button ${
-              themeMode === 'dark' ? 'settings-panel__theme-button--active' : ''
-            }`}
-            onClick={() => {
-              onUpdateThemeMode('dark')
-            }}
-            type="button"
-          >
-            <MoonStar aria-hidden="true" size={15} strokeWidth={1.9} />
-            Dark
-          </button>
-          <button
-            aria-pressed={themeMode === 'light'}
-            className={`settings-panel__theme-button ${
-              themeMode === 'light' ? 'settings-panel__theme-button--active' : ''
-            }`}
-            onClick={() => {
-              onUpdateThemeMode('light')
-            }}
-            type="button"
-          >
-            <SunMedium aria-hidden="true" size={15} strokeWidth={1.9} />
-            Light
-          </button>
+      <section className="settings-panel__section">
+        <h2 className="section-title">Recording</h2>
+        <div className="row-list">
+          <div className="row">
+            <div className="row__copy">
+              <strong>Quality</strong>
+            </div>
+            <div className="row__control">
+              <Combobox
+                ariaLabel="Quality preset"
+                className="row__combobox"
+                onChange={(value) => {
+                  void onUpdateQualityPreset(value)
+                }}
+                options={qualityOptions}
+                value={settings.qualityPreset}
+              />
+            </div>
+          </div>
+          <div className="row">
+            <label className="row__copy" htmlFor="settings-output-directory">
+              <strong>Save recordings to</strong>
+            </label>
+            <div className="row__control">
+              <input
+                autoComplete="off"
+                className="text-input settings-panel__directory-input"
+                defaultValue={settings.outputDirectory}
+                id="settings-output-directory"
+                key={settings.outputDirectory}
+                onBlur={commitOutputDirectory}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    commitOutputDirectory()
+                  }
+                }}
+                placeholder="~/Movies/Record Screen"
+                ref={outputDirectoryRef}
+                spellCheck={false}
+                type="text"
+              />
+              <button
+                aria-label="Browse for recording folder"
+                className="button button--secondary"
+                onClick={() => {
+                  void onPickOutputDirectory()
+                }}
+                type="button"
+              >
+                Browse
+              </button>
+            </div>
+          </div>
+          <div className="row">
+            <div className="row__copy">
+              <strong>Save screenshots to</strong>
+            </div>
+            <div className="row__control">
+              <span className="row__value" title={settings.screenshotDirectory}>
+                {settings.screenshotDirectory}
+              </span>
+              <button
+                aria-label="Browse for screenshot folder"
+                className="button button--secondary"
+                onClick={() => {
+                  void onPickScreenshotDirectory()
+                }}
+                type="button"
+              >
+                Browse
+              </button>
+            </div>
+          </div>
+          <div className="row">
+            <label className="row__copy row__copy--wide" htmlFor="settings-system-audio">
+              <strong>Include system audio</strong>
+              <span className="row__note">{systemAudioUnavailableReason ?? 'Records the sound playing on this computer.'}</span>
+            </label>
+            <div className="row__control row__control--end">
+              <Switch
+                checked={settings.systemAudioEnabled && !systemAudioToggleDisabled}
+                disabled={systemAudioToggleDisabled}
+                id="settings-system-audio"
+                label="Include system audio"
+                onChange={(enabled) => void onUpdateSystemAudioEnabled(enabled)}
+              />
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div className="settings-panel__section">
-        <p className="eyebrow">Output</p>
-
-        <div className="settings-panel__group">
-          <label className="field-label" htmlFor="settings-quality-preset">
-            Quality Preset
-          </label>
-          <Combobox
-            ariaLabel="Quality preset"
-            className="settings-panel__combobox"
-            onChange={(value) => {
-              void onUpdateQualityPreset(value)
-            }}
-            options={qualityOptions}
-            value={settings.qualityPreset}
-          />
-        </div>
-
-        <div className="settings-panel__group">
-          <label className="field-label" htmlFor="settings-output-directory">
-            Save Location
-          </label>
-
-          <div className="settings-panel__field-row">
-            <input
-              autoComplete="off"
-              className="text-input settings-panel__directory-input"
-              defaultValue={settings.outputDirectory}
-              id="settings-output-directory"
-              key={settings.outputDirectory}
-              onBlur={commitOutputDirectory}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  commitOutputDirectory()
-                }
-              }}
-              placeholder="~/Movies/Record Screen"
-              ref={outputDirectoryRef}
-              type="text"
-            />
+      <section className="settings-panel__section">
+        <h2 className="section-title">Custom region</h2>
+        <div className="row-list">
+          <div className="row settings-panel__region">
+            <div className="settings-panel__region-fields">
+              <label className="settings-panel__region-field">
+                <span>X</span>
+                <input
+                  className="text-input"
+                  defaultValue={settings.regionX}
+                  disabled={customRegionDisabled}
+                  key={`regionX-${settings.regionX}`}
+                  min={0}
+                  onBlur={commitCustomRegion}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      commitCustomRegion()
+                    }
+                  }}
+                  ref={regionXRef}
+                  type="number"
+                />
+              </label>
+              <label className="settings-panel__region-field">
+                <span>Y</span>
+                <input
+                  className="text-input"
+                  defaultValue={settings.regionY}
+                  disabled={customRegionDisabled}
+                  key={`regionY-${settings.regionY}`}
+                  min={0}
+                  onBlur={commitCustomRegion}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      commitCustomRegion()
+                    }
+                  }}
+                  ref={regionYRef}
+                  type="number"
+                />
+              </label>
+              <label className="settings-panel__region-field">
+                <span>Width</span>
+                <input
+                  className="text-input"
+                  defaultValue={settings.regionWidth}
+                  disabled={customRegionDisabled}
+                  key={`regionWidth-${settings.regionWidth}`}
+                  min={64}
+                  onBlur={commitCustomRegion}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      commitCustomRegion()
+                    }
+                  }}
+                  ref={regionWidthRef}
+                  type="number"
+                />
+              </label>
+              <label className="settings-panel__region-field">
+                <span>Height</span>
+                <input
+                  className="text-input"
+                  defaultValue={settings.regionHeight}
+                  disabled={customRegionDisabled}
+                  key={`regionHeight-${settings.regionHeight}`}
+                  min={64}
+                  onBlur={commitCustomRegion}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      commitCustomRegion()
+                    }
+                  }}
+                  ref={regionHeightRef}
+                  type="number"
+                />
+              </label>
+            </div>
             <button
-              className="button button--secondary settings-panel__browse-button"
+              className="button button--secondary"
+              disabled={customRegionDisabled}
               onClick={() => {
-                void onPickOutputDirectory()
+                void onOpenRegionSelector()
               }}
               type="button"
             >
-              <FolderOpen aria-hidden="true" size={16} strokeWidth={1.9} />
-              Browse
+              Select on screen
             </button>
           </div>
         </div>
-
-        <div className="settings-panel__group">
-          <label className="field-label" htmlFor="settings-screenshot-directory">
-            Screenshot Folder
-          </label>
-
-          <div className="settings-panel__field-row">
-            <input
-              className="text-input settings-panel__directory-input"
-              id="settings-screenshot-directory"
-              readOnly
-              title={settings.screenshotDirectory}
-              type="text"
-              value={settings.screenshotDirectory}
-            />
-            <button
-              aria-label="Browse for screenshot folder"
-              className="button button--secondary settings-panel__browse-button"
-              onClick={() => {
-                void onPickScreenshotDirectory()
-              }}
-              type="button"
-            >
-              <FolderOpen aria-hidden="true" size={16} strokeWidth={1.9} />
-              Browse
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="settings-panel__section settings-panel__section--behavior">
-        <p className="eyebrow">Behavior</p>
-
-        <label className="settings-panel__toggle" htmlFor="settings-show-hud">
-          <div className="settings-panel__toggle-copy">
-            <strong>Show HUD while recording</strong>
-            <p>Display a small floating control bar.</p>
-          </div>
-          <span
-            className={`settings-panel__switch ${
-              settings.showHudDuringRecording ? 'settings-panel__switch--active' : ''
-            }`}
-            aria-hidden="true"
-          >
-            <span className="settings-panel__switch-thumb" />
-          </span>
-          <input
-            checked={settings.showHudDuringRecording}
-            id="settings-show-hud"
-            onChange={(event) => {
-              void onUpdateShowHudDuringRecording(event.target.checked)
-            }}
-            type="checkbox"
-          />
-        </label>
-
-        <label className="settings-panel__toggle" htmlFor="settings-launch-on-login">
-          <div className="settings-panel__toggle-copy">
-            <strong>Launch on Login</strong>
-            <p>Start app silently in system tray.</p>
-          </div>
-          <span
-            className={`settings-panel__switch ${
-              settings.launchOnLogin ? 'settings-panel__switch--active' : ''
-            }`}
-            aria-hidden="true"
-          >
-            <span className="settings-panel__switch-thumb" />
-          </span>
-          <input
-            checked={settings.launchOnLogin}
-            id="settings-launch-on-login"
-            onChange={(event) => {
-              void onUpdateLaunchOnLogin(event.target.checked)
-            }}
-            type="checkbox"
-          />
-        </label>
-
-        <label
-          className={`settings-panel__toggle ${
-            systemAudioToggleDisabled ? 'settings-panel__toggle--disabled' : ''
-          }`}
-          htmlFor="settings-system-audio"
-        >
-          <div className="settings-panel__toggle-copy">
-            <strong>Include system audio</strong>
-            <p>
-              {systemAudioUnavailableReason ??
-                'Mix desktop loopback audio when the current platform exposes a usable source.'}
-            </p>
-          </div>
-          <span
-            className={`settings-panel__switch ${
-              settings.systemAudioEnabled && !systemAudioToggleDisabled
-                ? 'settings-panel__switch--active'
-                : ''
-            }`}
-            aria-hidden="true"
-          >
-            <span className="settings-panel__switch-thumb" />
-          </span>
-          <input
-            checked={settings.systemAudioEnabled && !systemAudioToggleDisabled}
-            disabled={systemAudioToggleDisabled}
-            id="settings-system-audio"
-            onChange={(event) => {
-              void onUpdateSystemAudioEnabled(event.target.checked)
-            }}
-            type="checkbox"
-          />
-        </label>
-      </div>
-
-      <div className="settings-panel__section">
-        <p className="eyebrow">Custom Region</p>
-        <div className="settings-panel__region-grid">
-          <label className="settings-panel__group">
-            <span className="field-label">X</span>
-            <input
-              className="text-input"
-              defaultValue={settings.regionX}
-              disabled={customRegionDisabled}
-              key={`region-x-${settings.regionX}`}
-              min={0}
-              onBlur={commitCustomRegion}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  commitCustomRegion()
-                }
-              }}
-              ref={regionXRef}
-              type="number"
-            />
-          </label>
-          <label className="settings-panel__group">
-            <span className="field-label">Y</span>
-            <input
-              className="text-input"
-              defaultValue={settings.regionY}
-              disabled={customRegionDisabled}
-              key={`region-y-${settings.regionY}`}
-              min={0}
-              onBlur={commitCustomRegion}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  commitCustomRegion()
-                }
-              }}
-              ref={regionYRef}
-              type="number"
-            />
-          </label>
-          <label className="settings-panel__group">
-            <span className="field-label">Width</span>
-            <input
-              className="text-input"
-              defaultValue={settings.regionWidth}
-              disabled={customRegionDisabled}
-              key={`region-width-${settings.regionWidth}`}
-              min={64}
-              onBlur={commitCustomRegion}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  commitCustomRegion()
-                }
-              }}
-              ref={regionWidthRef}
-              type="number"
-            />
-          </label>
-          <label className="settings-panel__group">
-            <span className="field-label">Height</span>
-            <input
-              className="text-input"
-              defaultValue={settings.regionHeight}
-              disabled={customRegionDisabled}
-              key={`region-height-${settings.regionHeight}`}
-              min={64}
-              onBlur={commitCustomRegion}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  commitCustomRegion()
-                }
-              }}
-              ref={regionHeightRef}
-              type="number"
-            />
-          </label>
-        </div>
-        <div className="settings-panel__field-row">
-          <button
-            className="button button--secondary"
-            disabled={customRegionDisabled}
-            onClick={() => {
-              void onOpenRegionSelector()
-            }}
-            type="button"
-          >
-            Select on screen
-          </button>
-        </div>
-        <p className="subtle-copy">
+        <p className="settings-panel__hint">
           {customRegionDisabled
             ? diagnostics.customRegionNote
-            : 'Select Custom region in the recorder target list to use this area.'}
+            : 'Choose Region on the Record page to record this area.'}
         </p>
-      </div>
-    </section>
+      </section>
+
+      <p className="settings-panel__about">{about}</p>
+    </div>
   )
 }

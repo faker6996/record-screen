@@ -11,6 +11,7 @@ import type {
   ShortcutAction,
   ShortcutBinding,
 } from '../types/desktop'
+import { errorMessage } from '../utils/error-message'
 
 function updateRecorderSnapshot(
   snapshot: BootstrapSnapshot | null,
@@ -257,11 +258,7 @@ export function useDesktopState() {
         }
 
         startTransition(() => {
-          setActionError(
-            actionLoadError instanceof Error
-              ? actionLoadError.message
-              : 'Unable to refresh recent recordings.',
-          )
+          setActionError(errorMessage(actionLoadError, 'Unable to refresh recent recordings.'))
         })
       }
     }
@@ -289,11 +286,7 @@ export function useDesktopState() {
         }
 
         startTransition(() => {
-          setActionError(
-            actionLoadError instanceof Error
-              ? actionLoadError.message
-              : 'Unable to refresh runtime diagnostics.',
-          )
+          setActionError(errorMessage(actionLoadError, 'Unable to refresh runtime diagnostics.'))
         })
       }
     }
@@ -330,11 +323,7 @@ export function useDesktopState() {
         }
 
         startTransition(() => {
-          setActionError(
-            actionLoadError instanceof Error
-              ? actionLoadError.message
-              : 'Unable to refresh capture devices.',
-          )
+          setActionError(errorMessage(actionLoadError, 'Unable to refresh capture devices.'))
         })
       }
     }
@@ -393,11 +382,7 @@ export function useDesktopState() {
           return
         }
         startTransition(() => {
-          setError(
-            loadError instanceof Error
-              ? loadError.message
-              : 'Unable to load the desktop launcher state.',
-          )
+          setError(errorMessage(loadError, 'Unable to load the desktop launcher state.'))
           setIsLoading(false)
         })
       }
@@ -487,7 +472,9 @@ export function useDesktopState() {
         return
       }
       lastFocusRefreshAt = now
-      void refreshSnapshot()
+      // The bootstrap answer reuses the device list found at launch, so look again for
+      // windows and displays that appeared since.
+      void refreshSnapshot().then(() => refreshDeviceDiscovery())
     }
 
     window.addEventListener('focus', handleWindowFocus)
@@ -587,11 +574,7 @@ export function useDesktopState() {
       }
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to pause or resume the recorder.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to pause or resume the recorder.'))
       })
     }
   }, [])
@@ -606,11 +589,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update microphone state.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update microphone state.'))
       })
     }
   }, [])
@@ -624,11 +603,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to reset shortcuts.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to reset shortcuts.'))
       })
     }
   }
@@ -642,11 +617,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update shortcut.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update shortcut.'))
       })
     }
   }
@@ -660,11 +631,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update quality preset.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update quality preset.'))
       })
     }
   }
@@ -678,11 +645,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update launch-on-login.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update launch-on-login.'))
       })
     }
   }
@@ -697,11 +660,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update HUD preference.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update HUD preference.'))
       })
     }
   }
@@ -716,11 +675,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update system-audio capture.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update system-audio capture.'))
       })
     }
   }
@@ -753,11 +708,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update capture target.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update capture target.'))
       })
     }
   }, [])
@@ -778,11 +729,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update microphone input.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update microphone input.'))
       })
     }
   }, [])
@@ -796,11 +743,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update output directory.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update output directory.'))
       })
     }
   }
@@ -818,11 +761,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to choose output directory.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to choose output directory.'))
       })
     }
   }
@@ -840,11 +779,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          typeof actionLoadError === 'string'
-            ? actionLoadError
-            : 'Unable to choose the screenshot folder.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to choose the screenshot folder.'))
       })
     }
   }
@@ -887,11 +822,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to update custom region.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to update custom region.'))
       })
     }
   }
@@ -923,11 +854,7 @@ export function useDesktopState() {
         })
       } catch (actionLoadError) {
         startTransition(() => {
-          setActionError(
-            actionLoadError instanceof Error
-              ? actionLoadError.message
-              : 'Unable to update custom-region source display.',
-          )
+          setActionError(errorMessage(actionLoadError, 'Unable to update custom-region source display.'))
         })
       }
     },
@@ -943,11 +870,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to refresh permissions.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to refresh permissions.'))
       })
     }
   }, [])
@@ -963,11 +886,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to refresh recent recordings.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to refresh recent recordings.'))
       })
     }
   }, [])
@@ -982,9 +901,7 @@ export function useDesktopState() {
     } catch (actionLoadError) {
       startTransition(() => {
         setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : `Unable to request ${permissionName.toLowerCase()} permission.`,
+          errorMessage(actionLoadError, `Unable to request ${permissionName.toLowerCase()} permission.`),
         )
       })
     }
@@ -997,9 +914,7 @@ export function useDesktopState() {
     } catch (actionLoadError) {
       startTransition(() => {
         setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : `Unable to open settings for ${permissionName.toLowerCase()}.`,
+          errorMessage(actionLoadError, `Unable to open settings for ${permissionName.toLowerCase()}.`),
         )
       })
     }
@@ -1013,11 +928,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to open recording file.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to open recording file.'))
       })
     }
   }
@@ -1030,11 +941,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to reveal recording in folder.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to reveal recording in folder.'))
       })
     }
   }
@@ -1047,11 +954,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to export recording copy.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to export recording copy.'))
       })
     }
   }
@@ -1067,11 +970,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to move recordings to Trash.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to move recordings to Trash.'))
       })
     }
   }
@@ -1084,11 +983,7 @@ export function useDesktopState() {
       })
     } catch (actionLoadError) {
       startTransition(() => {
-        setActionError(
-          actionLoadError instanceof Error
-            ? actionLoadError.message
-            : 'Unable to open the region selector.',
-        )
+        setActionError(errorMessage(actionLoadError, 'Unable to open the region selector.'))
       })
     }
   }, [])

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import { AppWindow, Keyboard, RotateCcw, Save, X } from 'lucide-react'
-import { Kbd } from '../../../components/Kbd'
+import { Accelerator } from '../../../components/Accelerator'
 import { desktopClient } from '../../../services/desktop-client'
 import type {
   ShortcutAction,
@@ -19,14 +18,6 @@ interface ShortcutPanelProps {
     action: ShortcutAction,
     accelerator: string,
   ) => Promise<void>
-}
-
-function renderAccelerator(accelerator: string, platform: string) {
-  const primaryModifier = platform === 'macos' ? 'Cmd' : 'Ctrl'
-  return accelerator
-    .split('+')
-    .map((part) => part.replace('CmdOrCtrl', primaryModifier))
-    .map((part) => <Kbd key={part}>{part}</Kbd>)
 }
 
 function normalizeShortcutKey(key: string) {
@@ -86,6 +77,7 @@ export function ShortcutPanel({
   onReset,
   onUpdateShortcut,
 }: ShortcutPanelProps) {
+  const primaryModifier = platform === 'macos' ? 'Cmd' : 'Ctrl'
   const [editingAction, setEditingAction] = useState<ShortcutAction | null>(null)
   const [draftAccelerator, setDraftAccelerator] = useState('')
   const [isSaving, setIsSaving] = useState(false)
@@ -135,24 +127,24 @@ export function ShortcutPanel({
 
   return (
     <section className="shortcut-panel">
-      <div className="shortcut-panel__list">
-        {shortcuts.map((shortcut, index) => {
+      <div className="row-list">
+        {shortcuts.map((shortcut) => {
           const isEditing = editingAction === shortcut.action
           const issue = issues.find((entry) => entry.action === shortcut.action)
 
           return (
             <article
-              className={`shortcut-panel__item ${
+              className={`row shortcut-panel__item ${
                 isEditing ? 'shortcut-panel__item--editing' : ''
               }`}
               key={shortcut.action}
             >
-              <div className="shortcut-panel__copy">
+              <div className="row__copy row__copy--wide">
                 <strong>{shortcut.label}</strong>
-                <p className="subtle-copy">{shortcut.description}</p>
+                <p className="row__note">{shortcut.description}</p>
                 {issue ? (
                   <p className="shortcut-panel__issue" role="status">
-                    <strong>{shortcut.accelerator}</strong> is used by another program. Free it
+                    <strong>{shortcut.accelerator.replace('CmdOrCtrl', primaryModifier)}</strong> is used by another program. Free it
                     there or choose different keys.
                     {shortcut.action === 'takeScreenshot' && platform === 'linux' ? (
                       <>
@@ -166,31 +158,24 @@ export function ShortcutPanel({
               </div>
 
               {!isEditing ? (
-                <>
-                  <div
-                    aria-label={shortcut.accelerator}
-                    className="shortcut-panel__keys"
+                <div className="row__control row__control--end">
+                  <Accelerator accelerator={shortcut.accelerator} platform={platform} />
+                  <button
+                    aria-label={`Edit shortcut for ${shortcut.label}`}
+                    className="button button--ghost button--small"
+                    onClick={() => {
+                      setEditingAction(shortcut.action)
+                      setDraftAccelerator(shortcut.accelerator)
+                    }}
+                    type="button"
                   >
-                    {renderAccelerator(shortcut.accelerator, platform)}
-                  </div>
-                  <div className="shortcut-panel__row-actions">
-                    <button
-                      className="button button--secondary"
-                      onClick={() => {
-                        setEditingAction(shortcut.action)
-                        setDraftAccelerator(shortcut.accelerator)
-                      }}
-                      type="button"
-                    >
-                      <Keyboard aria-hidden="true" size={16} strokeWidth={1.9} />
-                      Edit
-                    </button>
-                  </div>
-                </>
+                    Edit
+                  </button>
+                </div>
               ) : (
                 <div className="shortcut-panel__editor">
                   <label className="shortcut-panel__capture">
-                    <span className="field-label">Press the new shortcut</span>
+                    <span>Press the new shortcut</span>
                     <input
                       autoFocus
                       className="text-input shortcut-panel__capture-input"
@@ -228,19 +213,18 @@ export function ShortcutPanel({
                       onChange={() => undefined}
                       readOnly
                       type="text"
-                      value={draftAccelerator}
+                      value={draftAccelerator.replace('CmdOrCtrl', primaryModifier)}
                     />
                   </label>
                   <div className="shortcut-panel__editor-actions">
                     <button
-                      className="button button--primary"
+                      className="button button--emphasis"
                       disabled={!draftAccelerator.trim() || isSaving}
                       onClick={() => {
                         void saveShortcut()
                       }}
                       type="button"
                     >
-                      <Save aria-hidden="true" size={16} strokeWidth={1.9} />
                       Save
                     </button>
                     <button
@@ -251,20 +235,14 @@ export function ShortcutPanel({
                       }}
                       type="button"
                     >
-                      <X aria-hidden="true" size={16} strokeWidth={1.9} />
                       Cancel
                     </button>
                   </div>
-                  <p className="subtle-copy shortcut-panel__hint">
-                    Use at least one modifier key like <code>CmdOrCtrl</code>, <code>Shift</code>,
-                    or <code>Alt</code>. <code>Print</code> also works on its own.
+                  <p className="shortcut-panel__hint">
+                    Include {primaryModifier}, Shift or Alt. Print also works on its own.
                   </p>
                 </div>
               )}
-
-              {index < shortcuts.length - 1 ? (
-                <span className="shortcut-panel__divider" aria-hidden="true" />
-              ) : null}
             </article>
           )
         })}
@@ -272,19 +250,17 @@ export function ShortcutPanel({
 
       <div className="shortcut-panel__actions">
         <button
-          className="button button--secondary"
+          className="button button--ghost"
           onClick={() => void onFocusLauncher()}
           type="button"
         >
-          <AppWindow aria-hidden="true" size={16} strokeWidth={1.9} />
           Show launcher
         </button>
         <button
-          className="button button--secondary"
+          className="button button--ghost"
           onClick={() => void onReset()}
           type="button"
         >
-          <RotateCcw aria-hidden="true" size={16} strokeWidth={1.9} />
           Reset defaults
         </button>
       </div>

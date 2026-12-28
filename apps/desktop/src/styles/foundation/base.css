@@ -13,7 +13,7 @@ body,
 body {
   min-height: 100vh;
   overflow: hidden;
-  background: var(--app-background);
+  background: var(--color-bg-base);
   color: var(--color-text-primary);
 }
 

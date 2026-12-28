@@ -1,8 +1,6 @@
 import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import {
-  AppWindow,
-  Camera,
   Clock3,
   Keyboard,
   Settings,
@@ -10,18 +8,24 @@ import {
   Video,
 } from 'lucide-react'
 import { getAppPlatform, getAppSurface } from './surfaces'
+import { StageHeader } from '../components/StageHeader'
+import {
+  CaptureModeSwitch,
+  type CaptureMode,
+} from '../features/launcher/components/CaptureModeSwitch'
 import { HudSurface } from '../features/launcher/components/HudSurface'
 import { PermissionsPanel } from '../features/permissions/components/PermissionsPanel'
 import { RecorderPanel } from '../features/recorder/components/RecorderPanel'
 import { RegionSelectorSurface } from '../features/recorder/components/RegionSelectorSurface'
 import { TargetPreviewSurface } from '../features/recorder/components/TargetPreviewSurface'
+import { ScreenshotPanel } from '../features/screenshot/components/ScreenshotPanel'
 import { ScreenshotSurface } from '../features/screenshot/components/ScreenshotSurface'
 import { RecentSessionsPanel } from '../features/library/components/RecentSessionsPanel'
 import { SettingsPanel } from '../features/settings/components/SettingsPanel'
 import { ShortcutPanel } from '../features/settings/components/ShortcutPanel'
-import { screenshotClient } from '../services/screenshot-client'
 import { useDesktopState } from '../hooks/use-desktop-state'
 import { useHudState } from '../hooks/use-hud-state'
+import type { ShortcutAction } from '../types/desktop'
 
 type LauncherTab =
   | 'recorder'
@@ -63,35 +67,35 @@ const launcherTabs: Array<{
   {
     id: 'recorder',
     label: 'Record',
-    icon: <Video aria-hidden="true" size={16} strokeWidth={1.9} />,
-    title: 'Ready to record',
-    description: 'Select your target and start capturing.',
+    icon: <Video aria-hidden="true" size={17} strokeWidth={1.8} />,
+    title: 'Record',
+    description: 'Record the screen or take a screenshot.',
   },
   {
     id: 'recent',
     label: 'Recent',
-    icon: <Clock3 aria-hidden="true" size={16} strokeWidth={1.9} />,
+    icon: <Clock3 aria-hidden="true" size={17} strokeWidth={1.8} />,
     title: 'Recent recordings',
     description: 'Preview, export, or clean up clips saved to disk.',
   },
   {
     id: 'settings',
     label: 'Settings',
-    icon: <Settings aria-hidden="true" size={16} strokeWidth={1.9} />,
+    icon: <Settings aria-hidden="true" size={17} strokeWidth={1.8} />,
     title: 'Settings',
     description: 'Configure appearance, output quality, and recording behavior.',
   },
   {
     id: 'shortcuts',
     label: 'Shortcuts',
-    icon: <Keyboard aria-hidden="true" size={16} strokeWidth={1.9} />,
+    icon: <Keyboard aria-hidden="true" size={17} strokeWidth={1.8} />,
     title: 'Global shortcuts',
     description: 'Control recording from anywhere on your desktop.',
   },
   {
     id: 'permissions',
     label: 'Permissions',
-    icon: <ShieldCheck aria-hidden="true" size={16} strokeWidth={1.9} />,
+    icon: <ShieldCheck aria-hidden="true" size={17} strokeWidth={1.8} />,
     title: 'Permissions',
     description: 'Verify system capture and microphone access.',
   },
@@ -99,23 +103,19 @@ const launcherTabs: Array<{
 
 function LoadingState() {
   return (
-    <main className="launcher-shell launcher--loading">
-      <section className="panel launcher__state-panel">
-        <p className="eyebrow">Record Screen</p>
-        <h1>Preparing launcher</h1>
-        <p>Loading app state.</p>
-      </section>
+    <main className="launcher-shell launcher-shell--message">
+      <p className="launcher-shell__message">Loading Record Screen…</p>
     </main>
   )
 }
 
 function ErrorState({ message }: { message: string }) {
   return (
-    <main className="launcher-shell launcher--loading">
-      <section className="panel launcher__state-panel">
-        <p className="eyebrow">Launcher error</p>
-        <h1>Unable to load desktop state</h1>
+    <main className="launcher-shell launcher-shell--message">
+      <section className="launcher-shell__message" role="alert">
+        <h1 className="stage-header__title">Record Screen could not start</h1>
         <p>{message}</p>
+        <p>Close the app and open it again.</p>
       </section>
     </main>
   )
@@ -126,7 +126,7 @@ function HudLoadingState() {
     <main className="hud">
       <section className="hud__card">
         <div className="hud__elapsed hud__drag-region" data-tauri-drag-region>
-          <span className="status-dot status-idle" />
+          <span className="hud__dot hud__dot--idle" />
           <strong>00:00:00</strong>
         </div>
       </section>
@@ -154,7 +154,7 @@ function HudApp() {
       <main className="hud">
         <section className="hud__card">
           <div className="hud__elapsed hud__drag-region" data-tauri-drag-region>
-            <span className="status-dot status-idle" />
+            <span className="hud__dot hud__dot--idle" />
             <strong title={error ?? undefined}>HUD unavailable</strong>
           </div>
         </section>
@@ -182,6 +182,7 @@ function TargetPreviewApp() {
 
 function LauncherApp() {
   const [activeTab, setActiveTab] = useState<LauncherTab>('recorder')
+  const [captureMode, setCaptureMode] = useState<CaptureMode>('record')
   const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialThemeMode)
   const {
     actionError,
@@ -250,6 +251,7 @@ function LauncherApp() {
 
     if (
       activeTab === 'recorder' &&
+      captureMode === 'record' &&
       snapshot.settings.captureTargetId === 'region:custom' &&
       recorder?.status === 'idle'
     ) {
@@ -260,6 +262,7 @@ function LauncherApp() {
     void hideTargetPreview()
   }, [
     activeTab,
+    captureMode,
     hideTargetPreview,
     recorder?.status,
     showCustomRegionPreview,
@@ -270,6 +273,7 @@ function LauncherApp() {
     function handleWindowFocus() {
       if (
         activeTab === 'recorder' &&
+        captureMode === 'record' &&
         snapshot?.settings.captureTargetId === 'region:custom' &&
         recorder?.status === 'idle'
       ) {
@@ -281,14 +285,14 @@ function LauncherApp() {
     return () => {
       window.removeEventListener('focus', handleWindowFocus)
     }
-  }, [activeTab, recorder?.status, showCustomRegionPreview, snapshot])
-
-  if (isLoading || !snapshot || !recorder) {
-    return <LoadingState />
-  }
+  }, [activeTab, captureMode, recorder?.status, showCustomRegionPreview, snapshot])
 
   if (error) {
     return <ErrorState message={error} />
+  }
+
+  if (isLoading || !snapshot || !recorder) {
+    return <LoadingState />
   }
 
   const currentSnapshot = snapshot
@@ -296,29 +300,53 @@ function LauncherApp() {
   const activeTabConfig =
     launcherTabs.find((tab) => tab.id === activeTab) ?? launcherTabs[0]
 
+  const modeSwitch = <CaptureModeSwitch mode={captureMode} onChange={setCaptureMode} />
+
+  function findShortcut(action: ShortcutAction) {
+    return (
+      currentSnapshot.shortcuts.find(
+        (shortcut) => shortcut.action === action && shortcut.enabled,
+      ) ?? null
+    )
+  }
+
   function renderActiveTab() {
     switch (activeTab) {
       case 'recorder':
-        return (
+        return captureMode === 'screenshot' ? (
+          <ScreenshotPanel
+            modeSwitch={modeSwitch}
+            onEditShortcut={() => {
+              setActiveTab('shortcuts')
+            }}
+            onPickScreenshotDirectory={pickScreenshotDirectory}
+            platform={currentSnapshot.platform}
+            runtimeError={actionError}
+            screenshotDirectory={currentSnapshot.settings.screenshotDirectory}
+            shortcut={findShortcut('takeScreenshot')}
+          />
+        ) : (
           <RecorderPanel
             audioInputs={currentSnapshot.audioInputs}
             captureTargets={currentSnapshot.captureTargets}
             diagnostics={currentSnapshot.diagnostics}
+            modeSwitch={modeSwitch}
             onOpenRegionSelector={showRegionSelector}
             onPauseResume={pauseResume}
-            onUpdateAudioInput={updateAudioInput}
-            onUpdateCaptureTarget={updateCaptureTarget}
-            onUpdateRegionSourceCaptureTarget={updateRegionSourceCaptureTarget}
+            onPickOutputDirectory={pickOutputDirectory}
             onToggleMicrophone={toggleMicrophone}
             onToggleRecording={toggleRecording}
+            onUpdateAudioInput={updateAudioInput}
+            onUpdateCaptureTarget={updateCaptureTarget}
+            onUpdateQualityPreset={updateQualityPreset}
+            onUpdateRegionSourceCaptureTarget={updateRegionSourceCaptureTarget}
+            onUpdateSystemAudioEnabled={updateSystemAudioEnabled}
+            platform={currentSnapshot.platform}
+            qualityPresets={currentSnapshot.qualityPresets}
+            recordShortcut={findShortcut('toggleRecording')}
             recorder={currentRecorder}
             runtimeError={actionError}
-            selectedAudioInputId={currentSnapshot.settings.audioInputId}
-            selectedCaptureTargetId={currentSnapshot.settings.captureTargetId}
-            selectedRegionSourceCaptureTargetId={
-              currentSnapshot.settings.regionSourceCaptureTargetId
-            }
-            systemAudioEnabled={currentSnapshot.settings.systemAudioEnabled}
+            settings={currentSnapshot.settings}
           />
         )
       case 'recent':
@@ -334,11 +362,13 @@ function LauncherApp() {
       case 'settings':
         return (
           <SettingsPanel
+            about={`${currentSnapshot.appName} ${currentSnapshot.appVersion}, ${currentSnapshot.appLicense} license, by ${currentSnapshot.appAuthor}`}
             diagnostics={currentSnapshot.diagnostics}
             hasSystemAudioSource={currentSnapshot.audioInputs.some((input) => input.kind === 'system')}
             onOpenRegionSelector={showRegionSelector}
             onPickOutputDirectory={pickOutputDirectory}
             onPickScreenshotDirectory={pickScreenshotDirectory}
+            onPreviewHud={showHud}
             onUpdateThemeMode={setThemeMode}
             onUpdateLaunchOnLogin={updateLaunchOnLogin}
             onUpdateOutputDirectory={updateOutputDirectory}
@@ -375,91 +405,60 @@ function LauncherApp() {
 
   return (
     <main className="launcher-shell">
-      <section className="launcher-frame">
-        <aside className="launcher-sidebar">
-          <div className="launcher-sidebar__brand">
-            <div className="launcher-sidebar__brand-mark">
-              <Video aria-hidden="true" size={17} strokeWidth={2} />
-            </div>
-            <div>
-              <strong>{currentSnapshot.appName}</strong>
-              <p>{activeTab === 'recorder' ? 'Desktop recorder' : currentSnapshot.platform}</p>
-            </div>
-          </div>
+      <aside className="launcher-sidebar">
+        <div className="launcher-sidebar__brand">
+          <span aria-hidden="true" className="launcher-sidebar__mark" />
+          <strong>{currentSnapshot.appName}</strong>
+        </div>
 
-          <nav className="launcher-nav" aria-label="Launcher sections">
-            {launcherTabs.map((tab) => (
-              <button
-                aria-current={activeTab === tab.id ? 'page' : undefined}
-                className={`launcher-nav__item ${
-                  activeTab === tab.id ? 'launcher-nav__item--active' : ''
-                }`}
-                key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id)
-                }}
-                type="button"
-              >
-                <span className="launcher-nav__marker">
-                  {tab.icon}
-                </span>
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </nav>
-
-          <div className="launcher-sidebar__footer">
+        <nav aria-label="Launcher sections" className="launcher-nav">
+          {launcherTabs.map((tab) => (
             <button
-              className="button button--secondary launcher-sidebar__preview"
-              data-testid="launcher-screenshot-button"
-              onClick={() => void screenshotClient.start()}
+              aria-current={activeTab === tab.id ? 'page' : undefined}
+              className={`launcher-nav__item ${
+                activeTab === tab.id ? 'launcher-nav__item--active' : ''
+              }`}
+              key={tab.id}
+              onClick={() => {
+                setActiveTab(tab.id)
+              }}
               type="button"
             >
-              <Camera aria-hidden="true" size={15} strokeWidth={1.9} />
-              Take Screenshot
+              {tab.icon}
+              <span>{tab.label}</span>
+              {tab.id === 'recorder' && currentRecorder.status !== 'idle' ? (
+                <span
+                  aria-label={`Recorder is ${currentRecorder.status}`}
+                  className={`launcher-nav__live launcher-nav__live--${currentRecorder.status}`}
+                  role="img"
+                />
+              ) : null}
             </button>
-            <button
-              className="button button--secondary launcher-sidebar__preview"
-              onClick={() => void showHud()}
-              type="button"
-            >
-              <AppWindow aria-hidden="true" size={15} strokeWidth={1.9} />
-              Preview HUD Mode
-            </button>
-            <div className="launcher-sidebar__meta">
-              <span>v{currentSnapshot.appVersion}</span>
-              <span aria-hidden="true">•</span>
-              <span>{currentSnapshot.appLicense}</span>
-              <span aria-hidden="true">•</span>
-              <span>{currentSnapshot.appAuthor}</span>
-            </div>
-          </div>
-        </aside>
+          ))}
+        </nav>
 
-        <section
-          className={`launcher-stage ${
-            activeTab === 'recorder' ? 'launcher-stage--recorder' : ''
-          }`}
-        >
-          {activeTab !== 'recorder' ? (
-            <header className="launcher-stage__header launcher-stage__header--compact">
-              <h1>{activeTabConfig.title}</h1>
-              <p className="launcher-stage__copy">{activeTabConfig.description}</p>
-            </header>
-          ) : null}
+        <p className="launcher-sidebar__version">v{currentSnapshot.appVersion}</p>
+      </aside>
 
-          {actionError && activeTab !== 'recorder' ? (
-            <section className="panel launcher__error">
-              <p className="eyebrow">Recorder issue</p>
-              <p>{actionError}</p>
-            </section>
-          ) : null}
-
-          <div className={`launcher-stage__body launcher-stage__body--${activeTab}`}>
+      <div className="launcher-stage">
+        {activeTab === 'recorder' ? (
+          renderActiveTab()
+        ) : (
+          <div className="stage-page">
+            <StageHeader
+              description={activeTabConfig.description}
+              title={activeTabConfig.title}
+            />
+            {actionError ? (
+              <section className="notice notice--danger" role="alert">
+                <strong>Something went wrong</strong>
+                <p>{actionError}</p>
+              </section>
+            ) : null}
             {renderActiveTab()}
           </div>
-        </section>
-      </section>
+        )}
+      </div>
     </main>
   )
 }
