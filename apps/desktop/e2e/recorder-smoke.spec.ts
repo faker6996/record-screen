@@ -167,3 +167,59 @@ test.describe('capture page', () => {
     await expect(page.getByTestId('recorder-record-button')).toBeVisible()
   })
 })
+
+test.describe('first run', () => {
+  async function openAsNewUser(page: Page, state: 'available' | 'manual' | 'ready') {
+    await page.addInitScript((printKeyState) => {
+      window.__RECORD_SCREEN_MOCK_PRINT_KEY__ = {
+        state: printKeyState,
+        canGiveBack: false,
+        command: 'record-screen-desktop --screenshot',
+      }
+    }, state)
+    await page.goto('/')
+    await expect(page.getByRole('dialog', { name: 'Set up Record Screen' })).toBeVisible()
+  }
+
+  test('saving takes over Print and starts at login, and Shortcuts can undo it', async ({
+    page,
+  }) => {
+    await openAsNewUser(page, 'available')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(page.getByRole('button', { name: 'Launch on login' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    await page.getByRole('button', { name: 'Shortcuts' }).click()
+    await page.getByRole('button', { name: 'Give Print back' }).click()
+    await page.getByRole('button', { name: 'Use Print for Record Screen' }).click()
+    await expect(page.getByRole('button', { name: 'Give Print back' })).toBeVisible()
+  })
+
+  test('switches turned off are respected and Escape changes nothing', async ({ page }) => {
+    await openAsNewUser(page, 'available')
+    await page.getByRole('button', { name: 'Use Print for screenshots' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Shortcuts' }).click()
+    await expect(page.getByRole('button', { name: 'Use Print for Record Screen' })).toBeVisible()
+
+    await page.reload()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(page.getByRole('button', { name: 'Launch on login' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  test('explains what to do when the app cannot change the key', async ({ page }) => {
+    await openAsNewUser(page, 'manual')
+    await expect(page.getByRole('dialog')).toContainText('record-screen-desktop --screenshot')
+  })
+})

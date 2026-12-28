@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { Accelerator } from '../../../components/Accelerator'
 import { desktopClient } from '../../../services/desktop-client'
+import { errorMessage } from '../../../utils/error-message'
 import type {
+  PrintKeyStatus,
   ShortcutAction,
   ShortcutBinding,
   ShortcutIssue,
 } from '../../../types/desktop'
-
-const SCREENSHOT_COMMAND = 'record-screen-desktop --screenshot'
 
 interface ShortcutPanelProps {
   platform: string
@@ -82,6 +82,8 @@ export function ShortcutPanel({
   const [draftAccelerator, setDraftAccelerator] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const [issues, setIssues] = useState<ShortcutIssue[]>([])
+  const [printKey, setPrintKey] = useState<PrintKeyStatus | null>(null)
+  const [printKeyError, setPrintKeyError] = useState<string | null>(null)
   const activeShortcut = useMemo(
     () => shortcuts.find((shortcut) => shortcut.action === editingAction) ?? null,
     [editingAction, shortcuts],
@@ -105,10 +107,30 @@ export function ShortcutPanel({
       },
       () => undefined,
     )
+    desktopClient.getPrintKeyStatus().then(
+      (status) => {
+        if (!isDisposed) {
+          setPrintKey(status)
+        }
+      },
+      () => undefined,
+    )
     return () => {
       isDisposed = true
     }
   }, [shortcuts])
+
+  async function changePrintKey(change: () => Promise<PrintKeyStatus>) {
+    setIsSaving(true)
+    setPrintKeyError(null)
+    try {
+      setPrintKey(await change())
+    } catch (changeError) {
+      setPrintKeyError(errorMessage(changeError, 'Unable to change the Print key.'))
+    } finally {
+      setIsSaving(false)
+    }
+  }
 
   async function saveShortcut() {
     if (!editingAction || !draftAccelerator.trim()) {
@@ -130,7 +152,11 @@ export function ShortcutPanel({
       <div className="row-list">
         {shortcuts.map((shortcut) => {
           const isEditing = editingAction === shortcut.action
-          const issue = issues.find((entry) => entry.action === shortcut.action)
+          const print = shortcut.action === 'takeScreenshot' ? printKey : null
+          const issue =
+            print?.state === 'ready' || print?.state === 'available'
+              ? null // The rows below say it better.
+              : issues.find((entry) => entry.action === shortcut.action)
 
           return (
             <article
@@ -146,13 +172,43 @@ export function ShortcutPanel({
                   <p className="shortcut-panel__issue" role="status">
                     <strong>{shortcut.accelerator.replace('CmdOrCtrl', primaryModifier)}</strong> is used by another program. Free it
                     there or choose different keys.
-                    {shortcut.action === 'takeScreenshot' && platform === 'linux' ? (
+                    {print?.state === 'manual' ? (
                       <>
                         {' '}
-                        You can also set your system shortcut to run{' '}
-                        <code>{SCREENSHOT_COMMAND}</code>.
+                        You can also set your system shortcut to run <code>{print.command}</code>.
                       </>
                     ) : null}
+                  </p>
+                ) : null}
+                {print?.state === 'available' ? (
+                  <p className="shortcut-panel__issue" role="status">
+                    Print opens your desktop’s screenshot tool.{' '}
+                    <button
+                      className="shortcut-panel__link"
+                      disabled={isSaving}
+                      onClick={() => void changePrintKey(desktopClient.takePrintKey)}
+                      type="button"
+                    >
+                      Use Print for Record Screen
+                    </button>
+                  </p>
+                ) : null}
+                {print?.canGiveBack ? (
+                  <p className="row__note">
+                    Replaces your desktop’s screenshot tool.{' '}
+                    <button
+                      className="shortcut-panel__link"
+                      disabled={isSaving}
+                      onClick={() => void changePrintKey(desktopClient.giveBackPrintKey)}
+                      type="button"
+                    >
+                      Give Print back
+                    </button>
+                  </p>
+                ) : null}
+                {print && printKeyError ? (
+                  <p className="shortcut-panel__issue" role="alert">
+                    {printKeyError}
                   </p>
                 ) : null}
               </div>

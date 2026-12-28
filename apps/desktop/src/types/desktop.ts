@@ -39,6 +39,8 @@ export interface AppSettings {
   regionSourceOriginX: number
   regionSourceOriginY: number
   regionSourceScaleFactorMilli: number
+  /** The first-run dialog was answered. */
+  welcomeCompleted: boolean
 }
 
 export interface CaptureTargetOption {
@@ -110,6 +112,15 @@ export interface ShortcutBinding {
 export interface ShortcutIssue {
   action: ShortcutAction
   message: string
+}
+
+/** Who the Print key belongs to, and whether the app may change that. */
+export interface PrintKeyStatus {
+  state: 'unused' | 'ready' | 'available' | 'manual'
+  /** The desktop runs Record Screen for Print, which can be undone. */
+  canGiveBack: boolean
+  /** What a system shortcut has to run. */
+  command: string
 }
 
 export interface BootstrapSnapshot {

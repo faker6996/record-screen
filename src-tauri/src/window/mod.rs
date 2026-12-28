@@ -890,6 +890,14 @@ pub fn hide_target_preview(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn show_custom_region_preview(app: &AppHandle) -> Result<(), String> {
+    // The hidden launcher asks for it too, for example right after login.
+    let is_launcher_visible = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
+        .is_some_and(|launcher| launcher.is_visible().unwrap_or(false));
+    if !is_launcher_visible {
+        return Ok(());
+    }
+
     let preview = crate::target_preview::preview_bounds_for_target_with_title(
         app,
         capture::CUSTOM_REGION_TARGET_ID,

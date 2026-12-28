@@ -92,7 +92,18 @@ Reference:
 - [`docs/architecture/linux-wayland.md`](../architecture/linux-wayland.md)
   Includes the current implementation status plus the next-step checklist for continuing pure Wayland support on a Linux machine.
 
+## Print key and login
+
+The first launch asks two things:
+
+- **Use Print for screenshots** (Xfce and GNOME). The app points the desktop's own Print shortcut at `record-screen-desktop --screenshot`, which works even while the app is closed. Undo it with **Shortcuts → Give Print back**. On other desktops, set that shortcut by hand.
+- **Start when I log in.** Writes `~/.config/autostart/record-screen.desktop`, which starts the app in the tray with `--background`.
+
+On GNOME with Wayland, the desktop also asks once whether Record Screen may take screenshots: choose **Allow**. After **Deny**, screenshots fail until you allow them in the system settings, under **Apps → Record Screen**.
+
 ## Uninstall
+
+Choose **Shortcuts → Give Print back** first. The package cannot undo per-user settings, so Print would do nothing afterwards.
 
 ```bash
 sudo apt remove record-screen

@@ -9,6 +9,7 @@ mod diagnostics;
 mod launch_on_login;
 mod mic_check;
 mod preview_server;
+mod print_key;
 mod recording;
 mod runtime_log;
 mod screenshot;
@@ -315,7 +316,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg == screenshot::CLI_FLAG) {
                 screenshot::start(app, screenshot::Trigger::Global);
-            } else {
+            } else if !args.iter().any(|arg| arg == launch_on_login::BACKGROUND_FLAG) {
                 let _ = window::focus_launcher(app);
             }
         }))
@@ -335,7 +336,7 @@ pub fn run() {
             runtime_log::log_runtime_diagnostics(&diagnostics::initial_runtime_diagnostics());
             let launch_on_login_enabled =
                 with_core(app.handle(), |core| core.settings().launch_on_login).unwrap_or(false);
-            if let Err(error) = launch_on_login::sync_launch_on_login(launch_on_login_enabled) {
+            if let Err(error) = launch_on_login::sync_at_startup(launch_on_login_enabled) {
                 eprintln!("failed to sync launch-on-login state: {error}");
             }
             if let Err(error) = register_shortcuts(app.handle()) {
@@ -345,12 +346,10 @@ pub fn run() {
                 eprintln!("failed to register global shortcuts during startup: {error}");
             }
             tray::create(app.handle())?;
+            // The launcher window starts hidden, see `tauri.conf.json`.
             if std::env::args().any(|arg| arg == screenshot::CLI_FLAG) {
-                if let Some(launcher) = app.get_webview_window(window::MAIN_WINDOW_LABEL) {
-                    launcher.hide()?;
-                }
                 screenshot::start(app.handle(), screenshot::Trigger::Global);
-            } else {
+            } else if !std::env::args().any(|arg| arg == launch_on_login::BACKGROUND_FLAG) {
                 window::focus_launcher(app.handle())?;
             }
             window::schedule_hud_window_prewarm(app.handle());
@@ -380,6 +379,10 @@ pub fn run() {
             commands::bootstrap::reset_shortcuts,
             commands::bootstrap::update_shortcut,
             commands::bootstrap::get_shortcut_issues,
+            commands::welcome::complete_welcome,
+            commands::welcome::get_print_key_status,
+            commands::welcome::take_print_key,
+            commands::welcome::give_back_print_key,
             commands::library::get_recent_recordings,
             commands::library::get_recording_preview_url,
             commands::library::open_recording,

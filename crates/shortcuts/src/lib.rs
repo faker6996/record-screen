@@ -47,8 +47,10 @@ impl ShortcutAction {
             Self::PauseRecording => "CmdOrCtrl+Shift+P",
             Self::OpenLauncher => "CmdOrCtrl+Shift+L",
             Self::ToggleMicrophone => "CmdOrCtrl+Shift+M",
-            // Most Mac keyboards have no Print key.
-            Self::TakeScreenshot if cfg!(target_os = "macos") => "CmdOrCtrl+Shift+2",
+            // Most Mac keyboards have no Print key, and Windows 11 opens its Snipping Tool with it.
+            Self::TakeScreenshot if cfg!(any(target_os = "macos", target_os = "windows")) => {
+                "CmdOrCtrl+Shift+2"
+            }
             Self::TakeScreenshot => "Print",
         }
     }

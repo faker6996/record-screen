@@ -666,6 +666,19 @@ export function useDesktopState() {
     }
   }
 
+  async function completeWelcome() {
+    try {
+      const settings = await desktopClient.completeWelcome()
+      startTransition(() => {
+        setSnapshot((current) => updateSettingsSnapshot(current, settings))
+      })
+    } catch (actionLoadError) {
+      startTransition(() => {
+        setActionError(errorMessage(actionLoadError, 'Unable to save the setup.'))
+      })
+    }
+  }
+
   async function updateShowHudDuringRecording(showHudDuringRecording: boolean) {
     try {
       const settings =
@@ -1037,6 +1050,7 @@ export function useDesktopState() {
     updateAudioInput,
     updateShowHudDuringRecording,
     updateSystemAudioEnabled,
+    completeWelcome,
     updateLaunchOnLogin,
     updateOutputDirectory,
     updateQualityPreset,

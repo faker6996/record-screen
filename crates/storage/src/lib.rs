@@ -30,6 +30,10 @@ pub struct AppSettings {
     pub region_source_origin_x: i32,
     pub region_source_origin_y: i32,
     pub region_source_scale_factor_milli: u32,
+    /// The first-run dialog was answered.
+    pub welcome_completed: bool,
+    /// What the desktop ran for Print before it ran this app.
+    pub previous_print_command: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -42,7 +46,7 @@ impl Default for AppSettings {
             system_audio_enabled: false,
             audio_input_id: capture::DEFAULT_AUDIO_INPUT_ID.to_string(),
             wayland_restore_token: None,
-            launch_on_login: false,
+            launch_on_login: true,
             show_hud_during_recording: true,
             capture_target_id: "full-desktop".to_string(),
             region_x: 160,
@@ -53,6 +57,8 @@ impl Default for AppSettings {
             region_source_origin_x: 0,
             region_source_origin_y: 0,
             region_source_scale_factor_milli: 1000,
+            welcome_completed: false,
+            previous_print_command: None,
         }
     }
 }
@@ -344,13 +350,24 @@ fn merge_json(defaults: serde_json::Value, persisted: serde_json::Value) -> serd
 mod tests {
     use super::{
         AppSettings, app_config_directory_with, app_settings_path, expand_home_path_with,
-        shortcuts_path,
+        merge_json, shortcuts_path,
     };
     use std::{collections::HashMap, path::PathBuf};
 
     #[test]
-    fn default_launch_on_login_is_disabled() {
-        assert!(!AppSettings::default().launch_on_login);
+    fn new_users_start_at_login_and_see_the_welcome_dialog() {
+        let settings = AppSettings::default();
+        assert!(settings.launch_on_login);
+        assert!(!settings.welcome_completed);
+    }
+
+    #[test]
+    fn settings_from_older_versions_keep_the_saved_login_choice() {
+        let defaults = serde_json::to_value(AppSettings::default()).unwrap();
+        let merged = merge_json(defaults, serde_json::json!({ "launchOnLogin": false }));
+        let settings: AppSettings = serde_json::from_value(merged).unwrap();
+        assert!(!settings.launch_on_login);
+        assert!(!settings.welcome_completed);
     }
 
     #[test]

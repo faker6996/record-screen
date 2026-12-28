@@ -43,7 +43,7 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 
 ## 📸 Take a Screenshot
 
-1. **Press <kbd>Print</kbd>** (macOS: <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd>), or use **Take Screenshot** in the launcher or tray. The screen freezes.
+1. **Press <kbd>Print</kbd>** (Windows: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd>, macOS: <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd>), or use **Take Screenshot** in the launcher or tray. The screen freezes.
 2. **Drag to select a region.** Drag its edges to adjust it.
 3. **Mark it up** with the toolbar or the keys below.
 4. **Finish:**
@@ -70,20 +70,20 @@ Hold <kbd>Shift</kbd> for squares, circles, and 45° lines. Undo with <kbd>Ctrl/
 
 </details>
 
-> **Linux:** if your desktop already uses <kbd>Print</kbd>, set that system shortcut to run `record-screen-desktop --screenshot`.
+> **Linux:** most desktops use <kbd>Print</kbd> for their own tool. On Xfce and GNOME, Record Screen offers to take the key over the first time you open it. On other desktops, set that system shortcut to run `record-screen-desktop --screenshot`.
 
 ---
 
 ## ⌨️ Global Shortcuts
 
-You can control the app from anywhere on your computer using these default shortcuts. You can also customize them directly in the app settings!
+You can control the app from anywhere on your computer using these default shortcuts. You can also customize them directly in the app settings! The app starts with your computer and waits in the system tray so they always work; turn that off in **Settings**.
 
 | Action | Shortcut |
 | :--- | :--- |
 | 🔴 **Start / Stop Recording** | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> |
 | ⏸️ **Pause / Resume** | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
 | 🚀 **Show/Hide Launcher** | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd> |
-| 📸 **Take Screenshot** | <kbd>Print</kbd> (macOS: <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd>) |
+| 📸 **Take Screenshot** | <kbd>Print</kbd> (Windows/macOS: <kbd>Ctrl/Cmd</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd>) |
 | 🎙️ **Mute / Unmute Mic** (before recording) | <kbd>Cmd/Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
 
 ---

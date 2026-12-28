@@ -1,5 +1,8 @@
 use std::env;
 
+/// Passed when the system starts the app at login: stay in the tray.
+pub const BACKGROUND_FLAG: &str = "--background";
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::path::PathBuf;
 
@@ -35,8 +38,8 @@ fn launch_on_login_path() -> Result<PathBuf, String> {
 #[cfg(target_os = "linux")]
 fn launch_on_login_payload(executable_path: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Record Screen\nComment=Start Record Screen in the background on login\nExec={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
-        executable_path.display()
+        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Record Screen\nComment=Start Record Screen in the background on login\nTryExec={path}\nExec=\"{path}\" {BACKGROUND_FLAG}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        path = executable_path.display()
     )
 }
 
@@ -52,6 +55,7 @@ fn launch_on_login_payload(executable_path: &Path) -> String {
   <key>ProgramArguments</key>
   <array>
     <string>{}</string>
+    <string>{BACKGROUND_FLAG}</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -92,7 +96,7 @@ fn sync_file_backed_launch_on_login(enabled: bool) -> Result<(), String> {
 fn sync_windows_launch_on_login(enabled: bool) -> Result<(), String> {
     let executable_path = env::current_exe()
         .map_err(|error| format!("failed to locate current executable: {error}"))?;
-    let value = format!("\"{}\"", executable_path.display());
+    let value = format!("\"{}\" {BACKGROUND_FLAG}", executable_path.display());
 
     let mut command = Command::new("reg");
     command.args([
@@ -154,4 +158,54 @@ pub fn sync_launch_on_login(enabled: bool) -> Result<(), String> {
 #[cfg(target_os = "windows")]
 pub fn sync_launch_on_login(enabled: bool) -> Result<(), String> {
     sync_windows_launch_on_login(enabled)
+}
+
+/// Brings the login entry in line with the settings when the app starts.
+pub fn sync_at_startup(enabled: bool) -> Result<(), String> {
+    // A development build must not replace the entry of the installed app.
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if enabled && is_disabled_by_the_desktop() {
+        return Ok(());
+    }
+    sync_launch_on_login(enabled)
+}
+
+/// Session managers keep the file and mark it when the user turns an entry off there.
+#[cfg(target_os = "linux")]
+fn is_disabled_by_the_desktop() -> bool {
+    launch_on_login_path()
+        .and_then(|path| fs::read_to_string(path).map_err(|error| error.to_string()))
+        .is_ok_and(|entry| is_marked_disabled(&entry))
+}
+
+#[cfg(target_os = "linux")]
+fn is_marked_disabled(entry: &str) -> bool {
+    entry.lines().any(|line| {
+        let line = line.replace(' ', "").to_ascii_lowercase();
+        line == "hidden=true" || line == "x-gnome-autostart-enabled=false"
+    })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::{is_marked_disabled, launch_on_login_payload};
+    use std::path::Path;
+
+    #[test]
+    fn login_entry_starts_the_app_in_the_background() {
+        let entry = launch_on_login_payload(Path::new("/opt/my apps/record-screen-desktop"));
+        assert!(entry.contains("\nTryExec=/opt/my apps/record-screen-desktop\n"));
+        assert!(entry.contains("\nExec=\"/opt/my apps/record-screen-desktop\" --background\n"));
+        assert!(!is_marked_disabled(&entry));
+    }
+
+    #[test]
+    fn respects_an_entry_turned_off_in_the_session_settings() {
+        assert!(is_marked_disabled("[Desktop Entry]\nHidden=true\n"));
+        assert!(is_marked_disabled("X-GNOME-Autostart-enabled=false"));
+        assert!(!is_marked_disabled("Hidden=false"));
+    }
 }

@@ -390,6 +390,15 @@ impl AppCore {
         self.settings.clone()
     }
 
+    pub fn complete_welcome(&mut self) -> AppSettings {
+        self.settings.welcome_completed = true;
+        self.settings.clone()
+    }
+
+    pub fn update_previous_print_command(&mut self, command: Option<String>) {
+        self.settings.previous_print_command = command;
+    }
+
     pub fn update_show_hud_during_recording(
         &mut self,
         show_hud_during_recording: bool,

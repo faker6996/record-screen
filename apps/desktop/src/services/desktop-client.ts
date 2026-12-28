@@ -7,6 +7,7 @@ import type {
   CaptureTargetOption,
   MicCheckSnapshot,
   PermissionCheck,
+  PrintKeyStatus,
   RecorderSnapshot,
   RuntimeDiagnostics,
   SessionSummary,
@@ -17,6 +18,8 @@ import type {
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown
+    /** Web preview only: starts as a new user with this Print key. */
+    __RECORD_SCREEN_MOCK_PRINT_KEY__?: PrintKeyStatus
   }
 }
 
@@ -57,6 +60,7 @@ const mockSnapshot: BootstrapSnapshot = {
     regionSourceOriginX: 0,
     regionSourceOriginY: 0,
     regionSourceScaleFactorMilli: 1000,
+    welcomeCompleted: true,
   },
   captureTargets: [
     {
@@ -341,6 +345,16 @@ function stopMockMicCheck() {
   }
 }
 
+function mockPrintKey(): PrintKeyStatus {
+  return (
+    window.__RECORD_SCREEN_MOCK_PRINT_KEY__ ?? {
+      state: 'ready',
+      canGiveBack: false,
+      command: 'record-screen-desktop --screenshot',
+    }
+  )
+}
+
 function isTauriRuntime() {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
@@ -352,7 +366,14 @@ async function command<T>(
   if (!isTauriRuntime()) {
     switch (name) {
       case 'get_bootstrap':
-        return structuredClone(mockSnapshot) as T
+        return structuredClone({
+          ...mockSnapshot,
+          settings: {
+            ...mockSnapshot.settings,
+            welcomeCompleted:
+              mockSnapshot.settings.welcomeCompleted && !window.__RECORD_SCREEN_MOCK_PRINT_KEY__,
+          },
+        }) as T
       case 'get_recorder_snapshot':
         return structuredClone(mockSnapshot.recorder) as T
       case 'get_capture_targets':
@@ -517,6 +538,25 @@ async function command<T>(
         return structuredClone(mockSnapshot.settings) as T
       case 'get_shortcut_issues':
         return [] as T
+      case 'get_print_key_status':
+        return structuredClone(mockPrintKey()) as T
+      case 'take_print_key':
+        window.__RECORD_SCREEN_MOCK_PRINT_KEY__ = {
+          ...mockPrintKey(),
+          state: 'ready',
+          canGiveBack: true,
+        }
+        return structuredClone(mockPrintKey()) as T
+      case 'give_back_print_key':
+        window.__RECORD_SCREEN_MOCK_PRINT_KEY__ = {
+          ...mockPrintKey(),
+          state: 'available',
+          canGiveBack: false,
+        }
+        return structuredClone(mockPrintKey()) as T
+      case 'complete_welcome':
+        mockSnapshot.settings.welcomeCompleted = true
+        return structuredClone(mockSnapshot.settings) as T
       case 'reset_shortcuts':
         mockSnapshot.shortcuts = structuredClone(mockSnapshot.shortcuts.map((shortcut) => ({
           ...shortcut,
@@ -772,6 +812,18 @@ export const desktopClient = {
   },
   getShortcutIssues() {
     return command<ShortcutIssue[]>('get_shortcut_issues')
+  },
+  getPrintKeyStatus() {
+    return command<PrintKeyStatus>('get_print_key_status')
+  },
+  takePrintKey() {
+    return command<PrintKeyStatus>('take_print_key')
+  },
+  giveBackPrintKey() {
+    return command<PrintKeyStatus>('give_back_print_key')
+  },
+  completeWelcome() {
+    return command<AppSettings>('complete_welcome')
   },
   pickOutputDirectory() {
     return command<AppSettings | null>('pick_output_directory')

@@ -1,0 +1,59 @@
+.welcome-dialog__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, black 55%, transparent);
+  animation: welcome-dialog-fade var(--duration-fast) var(--ease-out) both;
+}
+
+.welcome-dialog {
+  width: min(100%, 520px);
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border-radius: var(--radius-modal);
+  border: 1px solid var(--color-border-soft);
+  background: var(--color-surface-3);
+  box-shadow: var(--shadow);
+  animation: welcome-dialog-in var(--duration-base) var(--ease-out) both;
+}
+
+.welcome-dialog__title {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+.welcome-dialog code {
+  overflow-wrap: anywhere;
+}
+
+.welcome-dialog__error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 0.86rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.welcome-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@keyframes welcome-dialog-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes welcome-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}

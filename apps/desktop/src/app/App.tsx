@@ -23,9 +23,11 @@ import { ScreenshotSurface } from '../features/screenshot/components/ScreenshotS
 import { RecentSessionsPanel } from '../features/library/components/RecentSessionsPanel'
 import { SettingsPanel } from '../features/settings/components/SettingsPanel'
 import { ShortcutPanel } from '../features/settings/components/ShortcutPanel'
+import { WelcomeDialog } from '../features/welcome/components/WelcomeDialog'
+import { desktopClient } from '../services/desktop-client'
 import { useDesktopState } from '../hooks/use-desktop-state'
 import { useHudState } from '../hooks/use-hud-state'
-import type { ShortcutAction } from '../types/desktop'
+import type { PrintKeyStatus, ShortcutAction } from '../types/desktop'
 
 type LauncherTab =
   | 'recorder'
@@ -186,6 +188,7 @@ function LauncherApp() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(readInitialThemeMode)
   const {
     actionError,
+    completeWelcome,
     error,
     focusLauncher,
     hideTargetPreview,
@@ -220,6 +223,27 @@ function LauncherApp() {
     updateShowHudDuringRecording,
     updateSystemAudioEnabled,
   } = useDesktopState()
+  const [welcomePrintKey, setWelcomePrintKey] = useState<PrintKeyStatus | null>(null)
+  const [isWelcomeClosed, setIsWelcomeClosed] = useState(false)
+  const needsWelcome = snapshot?.settings.welcomeCompleted === false && !isWelcomeClosed
+
+  useEffect(() => {
+    if (!needsWelcome) {
+      return
+    }
+    let isDisposed = false
+    desktopClient
+      .getPrintKeyStatus()
+      .catch((): PrintKeyStatus => ({ state: 'unused', canGiveBack: false, command: '' }))
+      .then((status) => {
+        if (!isDisposed) {
+          setWelcomePrintKey(status)
+        }
+      })
+    return () => {
+      isDisposed = true
+    }
+  }, [needsWelcome])
 
   useEffect(() => {
     document.body.dataset.theme = themeMode
@@ -403,63 +427,82 @@ function LauncherApp() {
     }
   }
 
+  const isWelcomeOpen = needsWelcome && welcomePrintKey !== null
+
+  async function closeWelcome() {
+    // Close even when the answer cannot be saved: the app must stay usable.
+    setIsWelcomeClosed(true)
+    await completeWelcome()
+  }
+
   return (
-    <main className="launcher-shell">
-      <aside className="launcher-sidebar">
-        <div className="launcher-sidebar__brand">
-          <span aria-hidden="true" className="launcher-sidebar__mark" />
-          <strong>{currentSnapshot.appName}</strong>
-        </div>
-
-        <nav aria-label="Launcher sections" className="launcher-nav">
-          {launcherTabs.map((tab) => (
-            <button
-              aria-current={activeTab === tab.id ? 'page' : undefined}
-              className={`launcher-nav__item ${
-                activeTab === tab.id ? 'launcher-nav__item--active' : ''
-              }`}
-              key={tab.id}
-              onClick={() => {
-                setActiveTab(tab.id)
-              }}
-              type="button"
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-              {tab.id === 'recorder' && currentRecorder.status !== 'idle' ? (
-                <span
-                  aria-label={`Recorder is ${currentRecorder.status}`}
-                  className={`launcher-nav__live launcher-nav__live--${currentRecorder.status}`}
-                  role="img"
-                />
-              ) : null}
-            </button>
-          ))}
-        </nav>
-
-        <p className="launcher-sidebar__version">v{currentSnapshot.appVersion}</p>
-      </aside>
-
-      <div className="launcher-stage">
-        {activeTab === 'recorder' ? (
-          renderActiveTab()
-        ) : (
-          <div className="stage-page">
-            <StageHeader
-              description={activeTabConfig.description}
-              title={activeTabConfig.title}
-            />
-            {actionError ? (
-              <section className="notice notice--danger" role="alert">
-                <strong>Something went wrong</strong>
-                <p>{actionError}</p>
-              </section>
-            ) : null}
-            {renderActiveTab()}
+    <>
+      <main inert={isWelcomeOpen} className="launcher-shell">
+        <aside className="launcher-sidebar">
+          <div className="launcher-sidebar__brand">
+            <span aria-hidden="true" className="launcher-sidebar__mark" />
+            <strong>{currentSnapshot.appName}</strong>
           </div>
-        )}
-      </div>
-    </main>
+
+          <nav aria-label="Launcher sections" className="launcher-nav">
+            {launcherTabs.map((tab) => (
+              <button
+                aria-current={activeTab === tab.id ? 'page' : undefined}
+                className={`launcher-nav__item ${
+                  activeTab === tab.id ? 'launcher-nav__item--active' : ''
+                }`}
+                key={tab.id}
+                onClick={() => {
+                  setActiveTab(tab.id)
+                }}
+                type="button"
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {tab.id === 'recorder' && currentRecorder.status !== 'idle' ? (
+                  <span
+                    aria-label={`Recorder is ${currentRecorder.status}`}
+                    className={`launcher-nav__live launcher-nav__live--${currentRecorder.status}`}
+                    role="img"
+                  />
+                ) : null}
+              </button>
+            ))}
+          </nav>
+
+          <p className="launcher-sidebar__version">v{currentSnapshot.appVersion}</p>
+        </aside>
+
+        <div className="launcher-stage">
+          {activeTab === 'recorder' ? (
+            renderActiveTab()
+          ) : (
+            <div className="stage-page">
+              <StageHeader
+                description={activeTabConfig.description}
+                title={activeTabConfig.title}
+              />
+              {actionError ? (
+                <section className="notice notice--danger" role="alert">
+                  <strong>Something went wrong</strong>
+                  <p>{actionError}</p>
+                </section>
+              ) : null}
+              {renderActiveTab()}
+            </div>
+          )}
+        </div>
+      </main>
+      {isWelcomeOpen ? (
+        <WelcomeDialog
+          onClose={closeWelcome}
+          onUpdateLaunchOnLogin={updateLaunchOnLogin}
+          platform={currentSnapshot.platform}
+          printKey={welcomePrintKey}
+          screenshotShortcut={findShortcut('takeScreenshot')}
+        />
+      ) : null}
+    </>
   )
 }
 
