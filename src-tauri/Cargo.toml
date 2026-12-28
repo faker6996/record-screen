@@ -32,6 +32,7 @@ capture-linux = { path = "../crates/capture-linux" }
 glib = "0.18"
 gdkwayland-sys = "0.18"
 gtk = "0.18"
+libc = "0.2"
 x11rb = "0.13"
 
 [target.'cfg(target_os = "windows")'.dependencies]

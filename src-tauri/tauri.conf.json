@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Record Screen",
-  "version": "0.1.42",
+  "version": "0.1.44",
   "identifier": "com.tranvanbach.recordscreen",
   "build": {
     "beforeDevCommand": "npm run dev --workspace @record-screen/desktop",
@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Record Screen",
         "width": 1280,
         "height": 860,

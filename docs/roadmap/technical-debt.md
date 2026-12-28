@@ -14,6 +14,7 @@ Ghi nhận ngày 2026-12-28, cập nhật sau đợt tối ưu hiệu suất cù
 
 - **Tách mã theo từng cửa sổ:** lớp phủ chụp ảnh không nhanh hơn (239 và 242 ms), bộ nhớ như cũ. Nếu dùng `React.lazy` thì còn chậm thêm khoảng 300 ms.
 - **Giữ sẵn cửa sổ chụp ảnh:** bớt được khoảng 120 ms trong 240 ms, nhưng chiếm thường trực khoảng 55 MB.
+- **Giữ sẵn cửa sổ chính và thanh điều khiển khi chạy ngầm:** mở nhanh hơn chút ít nhưng tốn khoảng 155 MB. Giờ chỉ tạo khi cần và giải phóng sau 30–60 giây không dùng.
 - **Bỏ font Cyrillic và Greek:** chỉ giảm khoảng 70 kB trong file chạy 11 MB.
 
 ## Độ tin cậy của code
@@ -23,8 +24,6 @@ Ghi nhận ngày 2026-12-28, cập nhật sau đợt tối ưu hiệu suất cù
 | Trạng thái "đang chuẩn bị" suy ra từ câu chữ | `RecorderPanel.tsx` và `HudSurface.tsx` tìm chuỗi `preparing the native capture session` trong `pauseNote` | Thêm trạng thái `preparing` vào `RecorderStatus` ở Rust |
 | Hàm tính thời gian viết hai lần | `parseElapsedSeconds` và hàm định dạng có ở cả hai file trên | Gửi số giây từ Rust, dùng chung một hàm định dạng |
 | `use-desktop-state.ts` quá lớn | Hơn 1.000 dòng, mỗi thao tác lặp lại cùng một khối `try/catch` | Tách phần nạp dữ liệu, một hàm chung cho các thao tác cập nhật |
-| CI không chạy test | `build-installers.yml` chỉ build và phát hành | Thêm bước lint, `cargo test`, Playwright trước khi build |
-| Push lên `main` có thể ghi đè bộ cài đã phát hành | Workflow upload với `--clobber` theo version trong repo | Dừng nếu version đã có bản phát hành |
 
 ## Trải nghiệm
 
@@ -36,7 +35,8 @@ Ghi nhận ngày 2026-12-28, cập nhật sau đợt tối ưu hiệu suất cù
 
 ## Chưa kiểm chứng trên máy thật
 
-- Wayland (qua portal): quay và chụp.
-- Windows và macOS: chụp màn hình; giao diện mới.
+- Wayland (qua portal): quay. Chụp đã thử trên GNOME 50.
+- macOS: chụp màn hình; giao diện mới.
+- Windows: tiếng micro và tiếng hệ thống, nhiều màn hình, màn hình phóng to. Phần còn lại CI thử trên máy Windows thật bằng `scripts/windows-check.ps1`.
 - Hai màn hình vật lý (mới thử bằng giả lập).
 - Bộ gõ tiếng Việt trong ô chữ của phần chú thích ảnh.

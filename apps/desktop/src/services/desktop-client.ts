@@ -25,7 +25,7 @@ declare global {
 
 const mockSnapshot: BootstrapSnapshot = {
   appName: 'Record Screen',
-  appVersion: '0.1.42',
+  appVersion: '0.1.44',
   appAuthor: 'Tran Van Bach',
   appLicense: 'MIT',
   platform: 'web-preview',
@@ -882,6 +882,11 @@ export const desktopClient = {
     const unlisten = await listen<string>('recorder://runtime-error', (event) => {
       listener(event.payload)
     })
+    // The launcher may have been opened because of an error.
+    const missedError = await invoke<string | null>('take_missed_error')
+    if (missedError) {
+      listener(missedError)
+    }
     return unlisten
   },
   async subscribeHudShown(listener: () => void) {

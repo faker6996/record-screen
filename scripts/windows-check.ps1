@@ -1,5 +1,6 @@
 # Drives the installed app on a real Windows desktop and records what happens.
-# usage: windows-check.ps1 -Setup new-setup.exe -Released released-setup.exe -Out folder
+# Exits with 1 when a check fails. -Released also runs an older setup file first, for comparison.
+# usage: windows-check.ps1 -Setup new-setup.exe -Out folder [-Released old-setup.exe]
 param([string]$Setup, [string]$Released, [string]$Out)
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -54,7 +55,8 @@ public static class U {
 $CTRL = 0x11; $SHIFT = 0x10; $ESC = 0x1B; $ENTER = 0x0D; $keyC = 0x43; $keyS = 0x53; $keyR = 0x52; $TWO = 0x32
 $log = Join-Path $Out 'results.txt'; '' | Set-Content $log -Encoding UTF8
 function Say($t) { Write-Host $t; Add-Content $log $t -Encoding UTF8 }
-function Ok($name, $cond, $more = '') { Say ("{0} {1} {2}" -f $(if ($cond) { 'PASS' } else { 'FAIL' }), $name, $more) }
+$script:failed = 0
+function Ok($name, $cond, $more = '') { if (-not $cond) { $script:failed++; Write-Host "::error title=Windows check::$name $more" }; Say ("{0} {1} {2}" -f $(if ($cond) { 'PASS' } else { 'FAIL' }), $name, $more) }
 $screen = [Windows.Forms.SystemInformation]::VirtualScreen
 function Grab { $b = New-Object Drawing.Bitmap $screen.Width, $screen.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($screen.X, $screen.Y, 0, 0, $b.Size); $g.Dispose(); $b }
 function Snap($n) { try { $b = Grab; $b.Save((Join-Path $Out "$n.png")); $b.Dispose() } catch { Say "snap $n failed: $_" } }
@@ -64,6 +66,8 @@ function Launcher { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen'
 function Overlay { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen Screenshot' } }
 function Titles { (([U]::Windows() | Where-Object Title | ForEach-Object { "$($_.Title)[$($_.Class)] $($_.R.L),$($_.R.T),$($_.R.R),$($_.R.B)" }) -join ' ; ') }
 function StopApp { Get-Process record-screen-desktop -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
+# Other programs on the machine use WebView2 as well.
+function WebProcs { Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -like '*recordscreen*' }
 function AppLog { $p = "$env:APPDATA\record-screen\runtime.log"; if (Test-Path $p) { Get-Content $p -Encoding UTF8 } }
 $cfg = "$env:APPDATA\record-screen\settings.json"
 function SetCfg($h) { $j = Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($k in $h.Keys) { $j.$k = $h[$k] }; [IO.File]::WriteAllText($cfg, ($j | ConvertTo-Json)) }
@@ -80,18 +84,20 @@ $g.Dispose(); $wall.Save("$env:TEMP\wall.bmp", [Drawing.Imaging.ImageFormat]::Bm
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
 Say "Windows $([Environment]::OSVersion.Version), screen $($screen.Width)x$($screen.Height)"; Snap '00-desktop'; Say (Titles)
 
-Section 'Control: the released version'
-$exe = Install $Released
-[U]::WatchConsoles(); if ($exe) { Start-Process $exe }; Start-Sleep 9; $seen = [U]::StopWatching()
-Say "released version opened $(@($seen).Count) console window(s): $($seen -join ' | ')"; Snap '01-released'
-StopApp; Remove-Item -Recurse -Force "$env:APPDATA\record-screen" -ErrorAction SilentlyContinue
-Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' RecordScreenDesktop -ErrorAction SilentlyContinue
+if ($Released) {
+  Section 'Control: the released version'
+  $exe = Install $Released
+  [U]::WatchConsoles(); if ($exe) { Start-Process $exe }; Start-Sleep 9; $seen = [U]::StopWatching()
+  Say "released version opened $(@($seen).Count) console window(s): $($seen -join ' | ')"; Snap '01-released'
+  StopApp; Remove-Item -Recurse -Force "$env:APPDATA\record-screen" -ErrorAction SilentlyContinue
+  Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' RecordScreenDesktop -ErrorAction SilentlyContinue
+}
 
 Section 'First start'
 $exe = Install $Setup; Ok 'installs' ([bool]$exe) $exe
 [U]::WatchConsoles(); $p = Start-Process $exe -PassThru
 Ok 'launcher opens' ([bool](Await { Launcher } 20)); Start-Sleep 7; $seen = [U]::StopWatching()
-Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | '); Snap '02-first-start'; Say (Titles)
+Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | '); Snap '02-first-start'; Say (Titles); Say "web processes with the launcher open: $(@(WebProcs).Count)"
 # A window started by a script does not get the focus, so press Save with the mouse.
 [U]::Drag(725, 490, 725, 490); Start-Sleep 4; Snap '03-after-save'
 $j = Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -103,6 +109,7 @@ Section 'Background start, as at login'
 StopApp
 [U]::WatchConsoles(); $q = $run.LastIndexOf('"'); Start-Process $run.Substring(1, $q - 1) $run.Substring($q + 2); Start-Sleep 8; $seen = [U]::StopWatching()
 Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
+Ok 'no web processes in the background' (@(WebProcs).Count -eq 0) ("app uses {0:n0} MB" -f ((Get-Process record-screen-desktop -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum / 1MB))
 Ok 'no app window' (-not (Ours)); Ok 'running' ([bool](Get-Process record-screen-desktop -ErrorAction SilentlyContinue)); Snap '04-background'
 
 Section 'Screenshot with Ctrl+Shift+2'
@@ -138,7 +145,7 @@ if (Overlay) { [U]::Keys($ESC); Start-Sleep 1; [U]::Keys($ESC) }
 foreach ($mic in $true, $false) {
   Section "Recording, microphone setting $mic (this machine has no sound devices)"
   StopApp; SetCfg @{ micEnabled = $mic; outputDirectory = "$env:USERPROFILE\Videos\rec-$mic" }; Start-Process $exe '--background'; Start-Sleep 7; [U]::WatchConsoles()
-  [U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 7; Snap "10-recording-$mic"; [U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 7; Snap "11-recorded-$mic"
+  [U]::Keys($CTRL, $SHIFT, $keyR); $hud = Await { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen HUD' } } 8; Ok 'controls appear' ([bool]$hud); Start-Sleep 6; Snap "10-recording-$mic"; [U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 7; Snap "11-recorded-$mic"
   $v = @(Get-ChildItem "$env:USERPROFILE\Videos\rec-$mic" -File -ErrorAction SilentlyContinue); Ok 'video written' ($v.Count -ge 1 -and $v[0].Length -gt 20000) (($v | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')
   if ($v.Count -and $v[0].Length -lt 8MB) { Copy-Item $v[0].FullName "$Out\recording-$mic$($v[0].Extension)" }
   $seen = [U]::StopWatching(); Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
@@ -146,7 +153,11 @@ foreach ($mic in $true, $false) {
 
 Section 'Opening it again'
 Start-Process $exe; Ok 'launcher opens, one instance' ([bool](Await { Launcher } 10) -and @(Get-Process record-screen-desktop).Count -eq 1); Start-Sleep 2; Snap '12-again'
+[U]::Keys(0x12, 0x73); Start-Sleep 2; Ok 'Alt+F4 hides the launcher, the app stays' (-not (Launcher) -and [bool](Get-Process record-screen-desktop -ErrorAction SilentlyContinue))
+Ok 'web processes end after a while' ([bool](Await { -not (WebProcs) } 100)); Ok 'the app still runs' ([bool](Get-Process record-screen-desktop -ErrorAction SilentlyContinue))
+Start-Process $exe; Ok 'launcher opens again' ([bool](Await { Launcher } 15)); Start-Sleep 3; Snap '13-reopened'
 Section 'Uninstall'
 StopApp; $un = Get-ChildItem (Split-Path $exe) -Filter uninstall.exe; Start-Process $un.FullName '/S' -Wait; Start-Sleep 6
 Ok 'app removed' (-not (Test-Path $exe)); $left = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').RecordScreenDesktop; Ok 'login entry removed' (-not $left) $left
 Section 'App log'; AppLog | ForEach-Object { Say $_.Substring(0, [Math]::Min(400, $_.Length)) }
+Say "`n$script:failed check(s) failed"; if ($script:failed) { exit 1 }
