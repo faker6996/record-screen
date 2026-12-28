@@ -1,4 +1,6 @@
 #[cfg(target_os = "windows")]
+mod com_lifetime;
+#[cfg(target_os = "windows")]
 mod hidden_command;
 #[cfg(target_os = "windows")]
 pub mod native_audio_backend;
@@ -7,6 +9,8 @@ pub mod native_capture_backend;
 #[cfg(target_os = "windows")]
 pub mod native_encoder_backend;
 
+#[cfg(target_os = "windows")]
+pub use com_lifetime::keep_com_running;
 #[cfg(target_os = "windows")]
 pub use hidden_command::{hidden_command, powershell};
 

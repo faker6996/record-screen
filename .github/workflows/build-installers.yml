@@ -18,6 +18,7 @@ jobs:
   tests:
     name: Tests
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -32,7 +33,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: lts/*
+          node-version: 24
           cache: npm
 
       - name: Install Rust stable
@@ -52,10 +53,14 @@ jobs:
           npm run build:web
           cargo test --workspace --locked
 
+      # Playwright 1.58 never finishes unpacking the browser on Node 26, so Node is pinned to 24.
+      - name: Install the test browser
+        timeout-minutes: 8
+        run: npx --workspace @record-screen/desktop playwright install --with-deps chromium
+
       - name: Browser tests
-        run: |
-          npx --workspace @record-screen/desktop playwright install --with-deps chromium
-          npm run test:e2e:web
+        timeout-minutes: 10
+        run: npm run test:e2e:web
 
   # Installs the new setup file and uses the app: screenshots, recording, login entry, uninstall.
   windows-check:
@@ -117,7 +122,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: lts/*
+          node-version: 24
           cache: npm
 
       - name: Install Rust stable
@@ -156,7 +161,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: lts/*
+          node-version: 24
           cache: npm
 
       - name: Install Rust stable with universal Apple targets

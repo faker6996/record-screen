@@ -1,7 +1,8 @@
 # Drives the installed app on a real Windows desktop and records what happens.
 # Exits with 1 when a check fails. -Released also runs an older setup file first, for comparison.
-# usage: windows-check.ps1 -Setup new-setup.exe -Out folder [-Released old-setup.exe]
-param([string]$Setup, [string]$Released, [string]$Out)
+# usage: windows-check.ps1 -Setup new-setup.exe -Out folder [-Released old-setup.exe] [-Repeat 6]
+param([string]$Setup, [string]$Released, [string]$Out, [int]$Repeat = 6)
+$began = Get-Date
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
@@ -157,6 +158,14 @@ Start-Process $exe; Ok 'launcher opens, one instance' ([bool](Await { Launcher }
 [U]::Keys(0x12, 0x73); Start-Sleep 2; Ok 'Alt+F4 hides the launcher, the app stays' (-not (Launcher) -and [bool](Get-Process record-screen-desktop -ErrorAction SilentlyContinue))
 Ok 'web processes end after a while' ([bool](Await { -not (WebProcs) } 100)); Ok 'the app still runs' ([bool](Get-Process record-screen-desktop -ErrorAction SilentlyContinue))
 Start-Process $exe; Ok 'launcher opens again' ([bool](Await { Launcher } 15)); Start-Sleep 3; Snap '13-reopened'
+Section "Starting it $Repeat times each way"
+$times = @(foreach ($i in 1..$Repeat) { StopApp; $t = Get-Date; Start-Process $exe; if (Await { Launcher } 20) { [int]((Get-Date) - $t).TotalMilliseconds } else { 'none' }; Start-Sleep 1 })
+Ok 'launcher opens every time' ($times -notcontains 'none') "ms: $($times -join ' ')"
+$times = @(foreach ($i in 1..$Repeat) { StopApp; Start-Process $exe '--background'; Start-Sleep 4; $t = Get-Date; [U]::Keys($CTRL, $SHIFT, $TWO); if (Await { Overlay } 12) { [int]((Get-Date) - $t).TotalMilliseconds } else { 'none' }; [U]::Keys($ESC); Start-Sleep 1 })
+Ok 'overlay opens every time' ($times -notcontains 'none') "ms: $($times -join ' ')"
+$crashes = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $began } -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*record-screen-desktop*' })
+Ok 'the app never crashed' ($crashes.Count -eq 0) (($crashes | ForEach-Object { if ($_.Message -match 'Faulting module name: ([^,]+)') { $Matches[1] } }) -join ' | ')
+
 Section 'Uninstall'
 StopApp; $un = Get-ChildItem (Split-Path $exe) -Filter uninstall.exe; Start-Process $un.FullName '/S' -Wait; Start-Sleep 6
 Ok 'app removed' (-not (Test-Path $exe)); $left = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').RecordScreenDesktop; Ok 'login entry removed' (-not $left) $left
