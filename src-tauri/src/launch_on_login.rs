@@ -9,8 +9,6 @@ use std::path::PathBuf;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::{fs, path::Path};
 
-#[cfg(target_os = "windows")]
-use std::process::Command;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn home_directory() -> Result<PathBuf, String> {
@@ -98,7 +96,7 @@ fn sync_windows_launch_on_login(enabled: bool) -> Result<(), String> {
         .map_err(|error| format!("failed to locate current executable: {error}"))?;
     let value = format!("\"{}\" {BACKGROUND_FLAG}", executable_path.display());
 
-    let mut command = Command::new("reg");
+    let mut command = capture_windows::hidden_command("reg");
     command.args([
         if enabled { "add" } else { "delete" },
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",

@@ -3,7 +3,6 @@ use capture::{
     AudioBackendRuntimeReport, AudioInputKind, AudioInputOption, DEFAULT_AUDIO_INPUT_ID,
     preferred_system_audio_input, resolve_microphone_input_id,
 };
-use std::process::Command;
 #[cfg(target_os = "windows")]
 use std::{
     sync::{
@@ -414,8 +413,7 @@ pub fn start_plan(
 }
 
 pub fn endpoint_report() -> Option<WindowsAudioEndpointReport> {
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-Command", endpoint_probe_script()])
+    let output = crate::powershell(endpoint_probe_script())
         .output()
         .ok()?;
 

@@ -1,7 +1,8 @@
+#[cfg(not(target_os = "windows"))]
+use std::process::Command;
 use std::{
     env,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use std::thread;
@@ -480,10 +481,9 @@ fn open_directory_picker(
             starting_directory.display().to_string().replace('\'', "''")
         );
 
-        let output = Command::new("powershell")
-            .args(["-NoProfile", "-Command", &format!(
-                "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; {script}"
-            )])
+        let output = capture_windows::powershell(&format!(
+            "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; {script}"
+        ))
             .output()
             .map_err(|error| format!("failed to open directory picker: {error}"))?;
 
