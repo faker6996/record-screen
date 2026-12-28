@@ -25,7 +25,7 @@ declare global {
 
 const mockSnapshot: BootstrapSnapshot = {
   appName: 'Record Screen',
-  appVersion: '0.1.44',
+  appVersion: '0.1.45',
   appAuthor: 'Tran Van Bach',
   appLicense: 'MIT',
   platform: 'web-preview',
