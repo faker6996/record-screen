@@ -1,0 +1,27 @@
+﻿
+config: True
+rec 1 mic True stop +6204 bytes 1214612 : thread +1164, mic known +1164, capture ready +1264, audio listed +1923, writer ready +2296, first frame +2392, stop seen +6285, audio done +6285, capture closed +6294, finalized +6636 
+rec 2 mic False stop +6180 bytes 1487851 : thread +1091, mic known +1092, capture ready +1149, audio listed +1755, writer ready +1769, first frame +1808, stop seen +6250, audio done +6251, capture closed +6255, finalized +6563 
+rec 3 mic True stop +6161 bytes 1487813 : thread +1073, mic known +1073, capture ready +1132, audio listed +1735, writer ready +1748, first frame +1788, stop seen +6231, audio done +6231, capture closed +6237, finalized +6527 
+rec 4 mic False stop +6165 bytes 1489822 : thread +1116, mic known +1117, capture ready +1178, audio listed +1802, writer ready +1815, first frame +1887, stop seen +6255, audio done +6255, capture closed +6259, finalized +6566 
+rec 5 mic True stop +6172 bytes 0 : no trace STUCK procs: WmiPrvSE.exe<716 cpu 62ms, powershell.exe<8124 cpu 1375ms, WmiPrvSE.exe<716 cpu 16ms | later: False
+rec 6 mic False stop +6182 bytes 1485959 : thread +1112, mic known +1112, capture ready +1169, audio listed +1772, writer ready +1785, first frame +1841, stop seen +6255, audio done +6255, capture closed +6259, finalized +6560 
+rec 7 mic True stop +6175 bytes 0 : no trace STUCK procs: WmiPrvSE.exe<716 cpu 62ms, powershell.exe<8124 cpu 1641ms, WmiPrvSE.exe<716 cpu 31ms | later: False
+rec 8 mic False stop +6170 bytes 1486526 : thread +1083, mic known +1084, capture ready +1141, audio listed +1751, writer ready +1764, first frame +1803, stop seen +6241, audio done +6241, capture closed +6245, finalized +6563 
+rec 9 mic True stop +6184 bytes 0 : no trace STUCK procs: WmiPrvSE.exe<716 cpu 62ms, powershell.exe<8124 cpu 1891ms, WmiPrvSE.exe<716 cpu 31ms | later: False
+rec 10 mic False stop +6177 bytes 1490347 : thread +1102, mic known +1102, capture ready +1163, audio listed +1789, writer ready +1802, first frame +1876, stop seen +6251, audio done +6252, capture closed +6258, finalized +6557 
+rec 11 mic True stop +6163 bytes 1485315 : thread +1121, mic known +1121, capture ready +1181, audio listed +1799, writer ready +1812, first frame +1868, stop seen +6236, audio done +6237, capture closed +6244, finalized +6557 
+rec 12 mic False stop +6205 bytes 1486022 : thread +1132, mic known +1133, capture ready +1192, audio listed +1808, writer ready +1823, first frame +1862, stop seen +6285, audio done +6286, capture closed +6290, finalized +6582 
+rec 13 mic True stop +6163 bytes 1490266 : thread +1116, mic known +1116, capture ready +1176, audio listed +1801, writer ready +1816, first frame +1856, stop seen +6242, audio done +6242, capture closed +6247, finalized +6543 
+rec 14 mic False stop +6169 bytes 0 : no trace STUCK procs: WmiPrvSE.exe<716 cpu 62ms, powershell.exe<8124 cpu 2234ms, WmiPrvSE.exe<716 cpu 0ms | later: False
+rec 15 mic True stop +6203 bytes 1192868 : thread +1366, mic known +1367, capture ready +1438, audio listed +2238, writer ready +2254, first frame +2311, stop seen +6275, audio done +6275, capture closed +6285, finalized +6586 
+rec 16 mic False stop +6170 bytes 1484705 : thread +1132, mic known +1133, capture ready +1192, audio listed +1817, writer ready +1831, first frame +1870, stop seen +6245, audio done +6246, capture closed +6250, finalized +6543 
+rec 17 mic True stop +6172 bytes 1486963 : thread +1162, mic known +1162, capture ready +1221, audio listed +1861, writer ready +1876, first frame +1933, stop seen +6263, audio done +6263, capture closed +6268, finalized +6584 
+rec 18 mic False stop +6171 bytes 1192170 : thread +2129, mic known +2129, capture ready +2192, audio listed +2822, writer ready +2836, first frame +2893, stop seen +6254, audio done +6254, capture closed +6264, finalized +6575 
+rec 19 mic True stop +6185 bytes 1210993 : thread +1447, mic known +1447, capture ready +1512, audio listed +2292, writer ready +2306, first frame +2346, stop seen +6291, audio done +6292, capture closed +6316, finalized +6632 
+rec 20 mic False stop +6195 bytes 0 : no trace STUCK procs: WmiPrvSE.exe<716 cpu 94ms, powershell.exe<8124 cpu 2641ms, WmiPrvSE.exe<716 cpu 594ms, WmiPrvSE.exe<716 cpu 422ms | later: False
+rec 21 mic True stop +6185 bytes 1196348 : thread +1400, mic known +1401, capture ready +1462, audio listed +2128, writer ready +2143, first frame +2199, stop seen +6256, audio done +6257, capture closed +6261, finalized +6555 
+rec 22 mic False stop +6179 bytes 0 : no trace STUCK procs: WmiPrvSE.exe<716 cpu 94ms, powershell.exe<8124 cpu 2891ms, WmiPrvSE.exe<716 cpu 609ms | later: False
+rec 23 mic True stop +6159 bytes 1483327 : thread +1142, mic known +1143, capture ready +1204, audio listed +1857, writer ready +1871, first frame +1944, stop seen +6247, audio done +6247, capture closed +6252, finalized +6561 
+rec 24 mic False stop +6185 bytes 1486553 : thread +1091, mic known +1091, capture ready +1150, audio listed +1766, writer ready +1780, first frame +1820, stop seen +6250, audio done +6250, capture closed +6257, finalized +6563 
+stuck 6 of 24
