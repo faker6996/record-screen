@@ -1,0 +1,43 @@
+name: Windows Check
+
+on:
+  push:
+    branches:
+      - windows-check
+
+permissions:
+  contents: write
+
+jobs:
+  windows-check:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run build -- --bundles nsis --ci --no-sign
+      - name: Try the installed app
+        shell: powershell
+        timeout-minutes: 10
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          $setup = (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName
+          Invoke-WebRequest -UseBasicParsing https://github.com/faker6996/record-screen/releases/download/v0.1.42/Record.Screen_0.1.42_x64-setup.exe -OutFile $env:TEMP\released.exe
+          ./scripts/windows-check.ps1 -Setup $setup -Released $env:TEMP\released.exe -Out windows-check-results
+      # The results go onto this branch because artifacts need a login to download.
+      - name: Commit the results
+        if: always()
+        shell: bash
+        run: |
+          [ -d windows-check-results ] || exit 0
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -f windows-check-results
+          git commit -m "test: Windows check results"
+          git push origin HEAD:windows-check

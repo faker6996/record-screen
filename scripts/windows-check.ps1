@@ -1,0 +1,151 @@
+# Drives the installed app on a real Windows desktop and records what happens.
+# usage: windows-check.ps1 -Setup new-setup.exe -Released released-setup.exe -Out folder
+param([string]$Setup, [string]$Released, [string]$Out)
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+public static class U {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint b, string c, uint d);
+  public class W { public IntPtr H; public uint Pid; public string Title, Class; public RECT R; }
+  public static W Info(IntPtr h) {
+    var t = new StringBuilder(300); var c = new StringBuilder(300); var w = new W { H = h };
+    GetWindowText(h, t, 300); GetClassName(h, c, 300); GetWindowRect(h, out w.R); GetWindowThreadProcessId(h, out w.Pid);
+    w.Title = t.ToString(); w.Class = c.ToString(); return w;
+  }
+  public static List<W> Windows() {
+    var l = new List<W>(); EnumWindows((h, x) => { if (IsWindowVisible(h)) l.Add(Info(h)); return true; }, IntPtr.Zero); return l;
+  }
+  public static void Keys(params byte[] k) {
+    foreach (var b in k) { keybd_event(b, 0, 0, UIntPtr.Zero); Thread.Sleep(30); }
+    for (int i = k.Length - 1; i >= 0; i--) { keybd_event(k[i], 0, 2, UIntPtr.Zero); Thread.Sleep(20); }
+  }
+  public static void Drag(int a, int b, int c, int d) {
+    SetCursorPos(a, b); Thread.Sleep(150); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80);
+    for (int i = 1; i <= 12; i++) { SetCursorPos(a + (c - a) * i / 12, b + (d - b) * i / 12); Thread.Sleep(25); }
+    Thread.Sleep(100); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+  }
+  // Consoles that open even for a moment.
+  static bool on; static Thread th; static Dictionary<IntPtr, string> seen; static HashSet<IntPtr> old;
+  static bool IsConsole(W w) { return w.Class == "ConsoleWindowClass" || w.Class == "CASCADIA_HOSTING_WINDOW_CLASS"; }
+  public static void WatchConsoles() {
+    seen = new Dictionary<IntPtr, string>(); old = new HashSet<IntPtr>(); foreach (var w in Windows()) if (IsConsole(w)) old.Add(w.H);
+    on = true; th = new Thread(() => { while (on) { foreach (var w in Windows()) if (IsConsole(w) && !old.Contains(w.H) && !seen.ContainsKey(w.H)) seen[w.H] = w.Title; Thread.Sleep(5); } }); th.Start();
+  }
+  public static string[] StopWatching() { on = false; th.Join(); return new List<string>(seen.Values).ToArray(); }
+}
+'@
+[U]::SetProcessDPIAware() | Out-Null
+$CTRL = 0x11; $SHIFT = 0x10; $ESC = 0x1B; $ENTER = 0x0D; $keyC = 0x43; $keyS = 0x53; $keyR = 0x52; $TWO = 0x32
+$log = Join-Path $Out 'results.txt'; '' | Set-Content $log -Encoding UTF8
+function Say($t) { Write-Host $t; Add-Content $log $t -Encoding UTF8 }
+function Ok($name, $cond, $more = '') { Say ("{0} {1} {2}" -f $(if ($cond) { 'PASS' } else { 'FAIL' }), $name, $more) }
+$screen = [Windows.Forms.SystemInformation]::VirtualScreen
+function Grab { $b = New-Object Drawing.Bitmap $screen.Width, $screen.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($screen.X, $screen.Y, 0, 0, $b.Size); $g.Dispose(); $b }
+function Snap($n) { try { $b = Grab; $b.Save((Join-Path $Out "$n.png")); $b.Dispose() } catch { Say "snap $n failed: $_" } }
+function Await($f, $sec = 12) { $t = Get-Date; while (((Get-Date) - $t).TotalSeconds -lt $sec) { $v = & $f; if ($v) { return $v }; Start-Sleep -Milliseconds 100 } }
+function Ours { [U]::Windows() | Where-Object { $_.Title -like 'Record Screen*' } }
+function Launcher { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen' -and $_.Class -ne 'ConsoleWindowClass' } }
+function Overlay { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen Screenshot' } }
+function Titles { (([U]::Windows() | Where-Object Title | ForEach-Object { "$($_.Title)[$($_.Class)] $($_.R.L),$($_.R.T),$($_.R.R),$($_.R.B)" }) -join ' ; ') }
+function StopApp { Get-Process record-screen-desktop -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
+function AppLog { $p = "$env:APPDATA\record-screen\runtime.log"; if (Test-Path $p) { Get-Content $p -Encoding UTF8 } }
+$cfg = "$env:APPDATA\record-screen\settings.json"
+function SetCfg($h) { $j = Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($k in $h.Keys) { $j.$k = $h[$k] }; [IO.File]::WriteAllText($cfg, ($j | ConvertTo-Json)) }
+function Install($file) {
+  Start-Process $file '/S' -Wait; Start-Sleep 1
+  Get-ChildItem "$env:LOCALAPPDATA\Record Screen\record-screen-desktop.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -Expand FullName
+}
+function Section($t) { Say "`n== $t" }
+
+# A detailed wallpaper makes wrong pixels visible.
+$wall = New-Object Drawing.Bitmap $screen.Width, $screen.Height; $g = [Drawing.Graphics]::FromImage($wall); $rnd = New-Object Random 1
+for ($x = 0; $x -lt $screen.Width; $x += 16) { for ($y = 0; $y -lt $screen.Height; $y += 16) { $br = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($rnd.Next(256), $rnd.Next(256), $rnd.Next(256))); $g.FillRectangle($br, $x, $y, 16, 16); $br.Dispose() } }
+$g.Dispose(); $wall.Save("$env:TEMP\wall.bmp", [Drawing.Imaging.ImageFormat]::Bmp); [U]::SystemParametersInfo(20, 0, "$env:TEMP\wall.bmp", 3) | Out-Null
+(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+Say "Windows $([Environment]::OSVersion.Version), screen $($screen.Width)x$($screen.Height)"; Snap '00-desktop'; Say (Titles)
+
+Section 'Control: the released version'
+$exe = Install $Released
+[U]::WatchConsoles(); if ($exe) { Start-Process $exe }; Start-Sleep 9; $seen = [U]::StopWatching()
+Say "released version opened $(@($seen).Count) console window(s): $($seen -join ' | ')"; Snap '01-released'
+StopApp; Remove-Item -Recurse -Force "$env:APPDATA\record-screen" -ErrorAction SilentlyContinue
+Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' RecordScreenDesktop -ErrorAction SilentlyContinue
+
+Section 'First start'
+$exe = Install $Setup; Ok 'installs' ([bool]$exe) $exe
+[U]::WatchConsoles(); $p = Start-Process $exe -PassThru
+Ok 'launcher opens' ([bool](Await { Launcher } 20)); Start-Sleep 7; $seen = [U]::StopWatching()
+Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | '); Snap '02-first-start'; Say (Titles)
+[U]::Keys($ENTER); Start-Sleep 3; Snap '03-after-save'
+$j = Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json
+Ok 'dialog answered with Enter' ($j.welcomeCompleted -and $j.launchOnLogin)
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').RecordScreenDesktop
+Ok 'starts at login' ($run -like '*record-screen-desktop.exe" --background') $run
+
+Section 'Background start, as at login'
+StopApp
+[U]::WatchConsoles(); $q = $run.LastIndexOf('"'); Start-Process $run.Substring(1, $q - 1) $run.Substring($q + 2); Start-Sleep 8; $seen = [U]::StopWatching()
+Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
+Ok 'no app window' (-not (Ours)); Ok 'running' ([bool](Get-Process record-screen-desktop -ErrorAction SilentlyContinue)); Snap '04-background'
+
+Section 'Screenshot with Ctrl+Shift+2'
+[U]::SetCursorPos(20, 20) | Out-Null; $before = Grab
+$t = Get-Date; [U]::Keys($CTRL, $SHIFT, $TWO); $o = Await { Overlay } 15
+Ok 'overlay opens' ([bool]$o) ("{0:n0} ms" -f ((Get-Date) - $t).TotalMilliseconds); Start-Sleep 1; Snap '05-overlay'
+if ($o) { $r1 = @($o)[0].R; Ok 'overlay covers the screen' ($r1.L -le 0 -and $r1.T -le 0 -and $r1.R -ge $screen.Width -and $r1.B -ge $screen.Height) "$($r1.L),$($r1.T),$($r1.R),$($r1.B)" }
+Ok 'overlay has the focus' ([U]::Info([U]::GetForegroundWindow()).Title -eq 'Record Screen Screenshot') ([U]::Info([U]::GetForegroundWindow()).Title)
+[U]::Drag(200, 150, 600, 450); Start-Sleep -Milliseconds 700; Snap '06-region'
+[Windows.Forms.Clipboard]::Clear(); [U]::Keys($CTRL, $keyC); Start-Sleep 2; Ok 'closes after copying' (-not (Overlay))
+$img = [Windows.Forms.Clipboard]::GetImage(); Ok 'image on the clipboard' ([bool]$img) $(if ($img) { "$($img.Width)x$($img.Height)" })
+if ($img) {
+  $img.Save("$Out\07-clipboard.png"); $bad = 0; $n = 0
+  for ($x = 8; $x -lt [Math]::Min($img.Width, 400); $x += 16) { for ($y = 8; $y -lt [Math]::Min($img.Height, 300); $y += 16) { $n++; $a = $img.GetPixel($x, $y); $b = $before.GetPixel(200 + $x, 150 + $y); if ([Math]::Abs($a.R - $b.R) + [Math]::Abs($a.G - $b.G) + [Math]::Abs($a.B - $b.B) -gt 6) { $bad++ } } }
+  Ok 'pixels match the screen' ($bad -eq 0) "$bad of $n differ"
+}
+[U]::Keys($CTRL, $SHIFT, $TWO); $o = Await { Overlay } 10; Start-Sleep 1; [U]::Keys($ESC); Start-Sleep 1
+Ok 'one Esc closes' ([bool]$o -and -not (Overlay))
+
+Section 'Save, with a Vietnamese folder name'
+StopApp
+$dir = "$env:USERPROFILE\Pictures\$([char]0x1EA2)nh m$([char]0xE0)n h$([char]0xEC)nh"; New-Item -ItemType Directory -Force $dir | Out-Null
+SetCfg @{ screenshotDirectory = $dir }; Start-Process $exe '--background'; Start-Sleep 6; [U]::WatchConsoles()
+[U]::Keys($CTRL, $SHIFT, $TWO); Await { Overlay } 15 | Out-Null; Start-Sleep 1; [U]::Drag(200, 150, 600, 450); Start-Sleep -Milliseconds 500
+[U]::Keys($CTRL, $keyS); Start-Sleep 2; $files = @(Get-ChildItem $dir -Filter *.png); Ok 'Ctrl+S saves' ($files.Count -eq 1) ($files.FullName -join ' | ')
+[U]::Keys($CTRL, $SHIFT, $TWO); Await { Overlay } 15 | Out-Null; Start-Sleep 1; [U]::Drag(200, 150, 600, 450); Start-Sleep -Milliseconds 500
+[U]::Keys($CTRL, $SHIFT, $keyS); $d = Await { [U]::Windows() | Where-Object { $_.Title -eq 'Save screenshot as' } } 20; Start-Sleep 2; Snap '08-save-as'
+Ok 'save dialog opens' ([bool]$d); Ok 'save dialog has the focus' ([U]::Info([U]::GetForegroundWindow()).Title -eq 'Save screenshot as') ([U]::Info([U]::GetForegroundWindow()).Title)
+[U]::Keys($ENTER); Start-Sleep 4; Snap '09-saved'; $files = @(Get-ChildItem $dir -Filter *.png); Ok 'Save as writes to that folder' ($files.Count -eq 2) ($files.Name -join ' | ')
+Ok 'editor closes' (-not (Overlay)); $seen = [U]::StopWatching(); Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
+if (Overlay) { [U]::Keys($ESC); Start-Sleep 1; [U]::Keys($ESC) }
+
+foreach ($mic in $true, $false) {
+  Section "Recording, microphone setting $mic (this machine has no sound devices)"
+  StopApp; SetCfg @{ micEnabled = $mic; outputDirectory = "$env:USERPROFILE\Videos\rec-$mic" }; Start-Process $exe '--background'; Start-Sleep 7; [U]::WatchConsoles()
+  [U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 7; Snap "10-recording-$mic"; [U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 7; Snap "11-recorded-$mic"
+  $v = @(Get-ChildItem "$env:USERPROFILE\Videos\rec-$mic" -File -ErrorAction SilentlyContinue); Ok 'video written' ($v.Count -ge 1 -and $v[0].Length -gt 20000) (($v | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')
+  if ($v.Count -and $v[0].Length -lt 8MB) { Copy-Item $v[0].FullName "$Out\recording-$mic$($v[0].Extension)" }
+  $seen = [U]::StopWatching(); Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
+}
+
+Section 'Opening it again'
+Start-Process $exe; Ok 'launcher opens, one instance' ([bool](Await { Launcher } 10) -and @(Get-Process record-screen-desktop).Count -eq 1); Start-Sleep 2; Snap '12-again'
+Section 'Uninstall'
+StopApp; $un = Get-ChildItem (Split-Path $exe) -Filter uninstall.exe; Start-Process $un.FullName '/S' -Wait; Start-Sleep 6
+Ok 'app removed' (-not (Test-Path $exe)); $left = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').RecordScreenDesktop; Ok 'login entry removed' (-not $left) $left
+Section 'App log'; AppLog | ForEach-Object { Say $_.Substring(0, [Math]::Min(400, $_.Length)) }
