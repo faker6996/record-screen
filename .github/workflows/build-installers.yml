@@ -14,6 +14,75 @@ permissions:
   id-token: write
 
 jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Rust tests
+        run: |
+          npm run build:web
+          cargo test --workspace --locked
+
+      - name: Browser tests
+        run: |
+          npx --workspace @record-screen/desktop playwright install --with-deps chromium
+          npm run test:e2e:web
+
+  # Installs the new setup file and uses the app: screenshots, recording, login entry, uninstall.
+  windows-check:
+    name: Windows installed app
+    runs-on: windows-latest
+    needs: build-installers
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: record-screen-windows-setup
+          path: setup
+
+      - name: Try the installed app
+        shell: powershell
+        run: |
+          $setup = (Get-ChildItem setup/*.exe | Select-Object -First 1).FullName
+          ./scripts/windows-check.ps1 -Setup $setup -Out windows-check-results
+
+      - name: Upload the results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-check-results
+          path: windows-check-results
+
   build-installers:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.platform }}
@@ -111,12 +180,16 @@ jobs:
   tag-version:
     name: Tag successful main build
     runs-on: ubuntu-22.04
-    needs: build-installers
+    needs:
+      - build-installers
+      - tests
+      - windows-check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
-      created: ${{ steps.tag_result.outputs.created }}
+      # Only a new version is published, or the same commit again after a failed job.
+      publish: ${{ steps.tag_check.outputs.publish }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -156,14 +229,23 @@ jobs:
           echo "version=$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Check if version tag already exists
+      - name: Check whether this version is already released
         id: tag_check
         shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          if git rev-parse -q --verify "refs/tags/${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
+          TAGGED_COMMIT="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)"
+          if [ -z "$TAGGED_COMMIT" ]; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "$TAGGED_COMMIT" = "$GITHUB_SHA" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TAG is already released from another commit. Bump the version to publish this one."
           fi
 
       - name: Create and push version tag
@@ -175,28 +257,17 @@ jobs:
           git tag -a "${{ steps.version.outputs.tag }}" -m "Release ${{ steps.version.outputs.tag }}"
           git push origin "${{ steps.version.outputs.tag }}"
 
-      - name: Report existing version tag
-        if: steps.tag_check.outputs.exists == 'true'
-        run: echo "Tag ${{ steps.version.outputs.tag }} already exists. Skipping auto-tag."
-
-      - name: Record tag creation result
-        id: tag_result
-        shell: bash
-        run: |
-          if [ "${{ steps.tag_check.outputs.exists }}" = "false" ]; then
-            echo "created=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "created=false" >> "$GITHUB_OUTPUT"
-          fi
-
   publish-release:
     name: Publish GitHub Release
     runs-on: ubuntu-22.04
     needs:
       - build-installers
       - tag-version
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.tag != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.publish == 'true'
     steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
       - name: Download Windows artifact
         uses: actions/download-artifact@v6
         with:
@@ -212,10 +283,7 @@ jobs:
       - name: Generate checksums
         shell: bash
         run: |
-          find release-assets -type f | sort > /tmp/release-files.txt
-          while IFS= read -r file; do
-            sha256sum "$file"
-          done < /tmp/release-files.txt > release-assets/SHA256SUMS.txt
+          ./scripts/release-checksums.sh release-assets/windows release-assets/linux > release-assets/SHA256SUMS.txt
           cat release-assets/SHA256SUMS.txt
 
       - name: Ensure GitHub CLI is available
@@ -260,8 +328,11 @@ jobs:
       - build-macos
       - publish-release
       - tag-version
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.tag != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.publish == 'true'
     steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
       - name: Download macOS artifact
         uses: actions/download-artifact@v6
         with:
@@ -276,7 +347,7 @@ jobs:
           TAG_NAME: ${{ needs.tag-version.outputs.tag }}
         run: |
           gh release download "$TAG_NAME" --pattern SHA256SUMS.txt --dir release-assets
-          sha256sum release-assets/macos/* >> release-assets/SHA256SUMS.txt
+          ./scripts/release-checksums.sh release-assets/macos >> release-assets/SHA256SUMS.txt
           cat release-assets/SHA256SUMS.txt
           gh release upload "$TAG_NAME" \
             release-assets/macos/* \
@@ -289,7 +360,7 @@ jobs:
     needs:
       - attach-macos
       - tag-version
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.tag != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.publish == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -347,7 +418,7 @@ jobs:
       - build-installers
       - publish-release
       - tag-version
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.tag != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag-version.outputs.publish == 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
