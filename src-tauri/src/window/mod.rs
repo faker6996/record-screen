@@ -1,5 +1,8 @@
 use std::{
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -9,8 +12,8 @@ use std::sync::mpsc;
 
 use app_core::{RecorderSnapshot, RecorderStatus};
 use tauri::{
-    AppHandle, Emitter, Error as TauriError, LogicalUnit, Manager, PhysicalPosition,
-    PhysicalSize, PixelUnit, Position, Size, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Error as TauriError, LogicalUnit, Manager, PhysicalPosition, PhysicalSize,
+    PixelUnit, Position, Size, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowSizeConstraints,
 };
 
@@ -24,11 +27,23 @@ const HUD_DEFAULT_WIDTH: u32 = 294;
 const HUD_DEFAULT_HEIGHT: u32 = 62;
 const HUD_MARGIN_PX: i32 = 24;
 
+const IDLE_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+
 static TARGET_PREVIEW_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+/// Held while the launcher or the HUD is created or released. The main thread must not wait for it.
+static CREATING_WINDOW: Mutex<()> = Mutex::new(());
+static IS_HUD_WANTED: AtomicBool = AtomicBool::new(false);
+
+/// Belongs to the current launcher window.
+#[cfg(target_os = "linux")]
+static EXPORTED_PORTAL_PARENT_WINDOW: Mutex<Option<String>> = Mutex::new(None);
 
 #[cfg(target_os = "linux")]
-static EXPORTED_PORTAL_PARENT_WINDOW: std::sync::OnceLock<Option<String>> =
-    std::sync::OnceLock::new();
+fn forget_portal_parent_window() {
+    *EXPORTED_PORTAL_PARENT_WINDOW
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = None;
+}
 
 struct RegionSelectorContext {
     origin_x: i32,
@@ -58,10 +73,18 @@ pub(crate) fn surface_initialization_script(surface: &str) -> String {
 
 fn hud_size_constraints() -> WindowSizeConstraints {
     WindowSizeConstraints {
-        min_width: Some(PixelUnit::new(LogicalUnit::new(f64::from(HUD_DEFAULT_WIDTH)))),
-        min_height: Some(PixelUnit::new(LogicalUnit::new(f64::from(HUD_DEFAULT_HEIGHT)))),
-        max_width: Some(PixelUnit::new(LogicalUnit::new(f64::from(HUD_DEFAULT_WIDTH)))),
-        max_height: Some(PixelUnit::new(LogicalUnit::new(f64::from(HUD_DEFAULT_HEIGHT)))),
+        min_width: Some(PixelUnit::new(LogicalUnit::new(f64::from(
+            HUD_DEFAULT_WIDTH,
+        )))),
+        min_height: Some(PixelUnit::new(LogicalUnit::new(f64::from(
+            HUD_DEFAULT_HEIGHT,
+        )))),
+        max_width: Some(PixelUnit::new(LogicalUnit::new(f64::from(
+            HUD_DEFAULT_WIDTH,
+        )))),
+        max_height: Some(PixelUnit::new(LogicalUnit::new(f64::from(
+            HUD_DEFAULT_HEIGHT,
+        )))),
     }
 }
 
@@ -102,31 +125,125 @@ pub(crate) fn use_fullscreen_on_all_monitors(window: &tauri::WebviewWindow) -> R
     is_done.recv().map_err(|error| error.to_string())
 }
 
+/// Shows the launcher. A missing one is created in the background, because creating a window from
+/// an event handler can deadlock on Windows.
 pub fn focus_launcher(app: &AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-        if window.is_minimized().map_err(|error| error.to_string())? {
-            window.unminimize().map_err(|error| error.to_string())?;
-        }
-        window.show().map_err(|error| error.to_string())?;
-        window.set_focus().map_err(|error| error.to_string())?;
+    if let Some(launcher) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        return present_launcher(&launcher);
     }
-
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Err(error) = open_launcher(&app) {
+            runtime_log::log_runtime_error(&format!("unable to open the launcher: {error}"));
+        }
+    });
     Ok(())
+}
+
+/// Shows the launcher and returns once it exists. Not for event handlers, see [`focus_launcher`].
+pub fn open_launcher(app: &AppHandle) -> Result<(), String> {
+    {
+        let _creating = CREATING_WINDOW
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if app.get_webview_window(MAIN_WINDOW_LABEL).is_none() {
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|config| config.label == MAIN_WINDOW_LABEL)
+                .ok_or_else(|| "the launcher is not configured".to_string())?;
+            WebviewWindowBuilder::from_config(app, config)
+                .and_then(WebviewWindowBuilder::build)
+                .map_err(|error| error.to_string())?;
+            schedule_hud_window_prewarm(app);
+        }
+    }
+    let launcher = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
+        .ok_or_else(|| "the launcher is not available".to_string())?;
+    present_launcher(&launcher)
+}
+
+fn present_launcher(launcher: &WebviewWindow) -> Result<(), String> {
+    if launcher.is_minimized().map_err(|error| error.to_string())? {
+        launcher.unminimize().map_err(|error| error.to_string())?;
+    }
+    launcher.show().map_err(|error| error.to_string())?;
+    launcher.set_focus().map_err(|error| error.to_string())
+}
+
+/// Each hidden window keeps a web process of about 80 MB alive, which matters for an app that
+/// waits in the tray all day. They are created again when needed.
+pub fn release_windows_when_idle(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let mut was_idle = false;
+        loop {
+            thread::sleep(IDLE_CHECK_INTERVAL);
+            let is_idle = has_only_hidden_windows(&app);
+            // Two checks in a row: the user may only have closed the launcher for a moment.
+            if is_idle && was_idle {
+                let app_for_main_thread = app.clone();
+                let _ = app.run_on_main_thread(move || release_windows(&app_for_main_thread));
+            }
+            was_idle = is_idle;
+        }
+    });
+}
+
+fn has_only_hidden_windows(app: &AppHandle) -> bool {
+    let is_recorder_idle = with_core(app, |core| core.recorder_status())
+        .is_ok_and(|status| matches!(status, RecorderStatus::Idle));
+    let windows = app.webview_windows();
+    is_recorder_idle
+        && !windows.is_empty()
+        && !crate::screenshot::is_active(app)
+        && windows
+            .values()
+            .all(|window| !window.is_visible().unwrap_or(true))
+}
+
+/// Runs on the main thread, so that no window can be shown halfway through.
+fn release_windows(app: &AppHandle) {
+    // Whoever creates a window waits for this thread, so waiting for them here would hang the app.
+    let Ok(_creating) = CREATING_WINDOW.try_lock() else {
+        return;
+    };
+    // The launcher may have been opened since the check.
+    if !has_only_hidden_windows(app) {
+        return;
+    }
+    let _ = crate::mic_check::stop_mic_check(app);
+    #[cfg(target_os = "linux")]
+    forget_portal_parent_window();
+    crate::launcher_closed(app);
+    for window in app.webview_windows().values() {
+        let _ = window.destroy();
+    }
+    runtime_log::log_runtime_info("released the hidden windows");
 }
 
 #[cfg(target_os = "linux")]
 pub fn portal_parent_window_handle(app: &AppHandle) -> Option<String> {
     let has_wayland = std::env::var_os("WAYLAND_DISPLAY")
         .is_some_and(|value| !value.to_string_lossy().trim().is_empty());
-    let has_x11 = std::env::var_os("DISPLAY")
-        .is_some_and(|value| !value.to_string_lossy().trim().is_empty());
+    let has_x11 =
+        std::env::var_os("DISPLAY").is_some_and(|value| !value.to_string_lossy().trim().is_empty());
     if !has_wayland || has_x11 {
         return None;
     }
 
-    let handle = EXPORTED_PORTAL_PARENT_WINDOW
-        .get_or_init(|| export_wayland_parent_window_handle(app).ok().flatten())
-        .clone();
+    let handle = {
+        let mut exported = EXPORTED_PORTAL_PARENT_WINDOW
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if exported.is_none() {
+            *exported = export_wayland_parent_window_handle(app).ok().flatten();
+        }
+        exported.clone()
+    };
     if let Some(handle) = &handle {
         eprintln!("[wayland-parent] exported parent window handle: {handle}");
     } else {
@@ -259,7 +376,7 @@ fn export_wayland_parent_window_handle(app: &AppHandle) -> Result<Option<String>
     }
 }
 
-pub fn ensure_hud_window(app: &AppHandle) -> Result<(), String> {
+fn ensure_hud_window(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(HUD_WINDOW_LABEL).is_some() {
         return Ok(());
     }
@@ -291,28 +408,23 @@ pub fn ensure_hud_window(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-pub fn schedule_hud_window_prewarm(app: &AppHandle) {
+/// Opening the launcher usually comes before a recording, which then shows its HUD at once.
+fn schedule_hud_window_prewarm(app: &AppHandle) {
     let should_prewarm =
         with_core(app, |core| core.settings().show_hud_during_recording).unwrap_or(true);
-    if !should_prewarm || app.get_webview_window(HUD_WINDOW_LABEL).is_some() {
+    if !should_prewarm {
         return;
     }
 
-    let app_handle = app.clone();
+    let app = app.clone();
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(900));
-        let Some(main_window) = app_handle.get_webview_window(MAIN_WINDOW_LABEL) else {
-            return;
-        };
-        let app_for_main_thread = app_handle.clone();
-        let _ = main_window.run_on_main_thread(move || {
-            if let Err(error) = ensure_hud_window(&app_for_main_thread) {
-                runtime_log::log_runtime_error(&format!(
-                    "unable to prewarm HUD window: {}",
-                    error
-                ));
-            }
-        });
+        let _creating = CREATING_WINDOW
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Err(error) = ensure_hud_window(&app) {
+            runtime_log::log_runtime_error(&format!("unable to prewarm HUD window: {error}"));
+        }
     });
 }
 
@@ -413,12 +525,13 @@ fn region_selector_context(app: &AppHandle) -> Result<RegionSelectorContext, Str
     if let Some(context) = spanning_region_selector_context(app, &main_window, &settings) {
         return Ok(context);
     }
-    let preferred_target_id =
-        region_display_target_id(if settings.capture_target_id == capture::CUSTOM_REGION_TARGET_ID {
+    let preferred_target_id = region_display_target_id(
+        if settings.capture_target_id == capture::CUSTOM_REGION_TARGET_ID {
             &settings.region_source_capture_target_id
         } else {
             &settings.capture_target_id
-        });
+        },
+    );
     let capture_target_id = if preferred_target_id == capture::FULL_DESKTOP_TARGET_ID {
         let monitor = main_window
             .current_monitor()
@@ -914,9 +1027,34 @@ pub fn show_custom_region_preview(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Shows the recording controls, and creates them in the background if needed, for the same reason
+/// as [`focus_launcher`].
 pub fn show_hud(app: &AppHandle) -> Result<(), String> {
-    ensure_hud_window(app)?;
+    IS_HUD_WANTED.store(true, Ordering::SeqCst);
+    if app.get_webview_window(HUD_WINDOW_LABEL).is_some() {
+        return present_hud(app);
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        let _creating = CREATING_WINDOW
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let result = ensure_hud_window(&app).and_then(|()| {
+            // The recording may have ended in the meantime.
+            if IS_HUD_WANTED.load(Ordering::SeqCst) {
+                present_hud(&app)
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(error) = result {
+            runtime_log::log_runtime_error(&format!("unable to show the HUD: {error}"));
+        }
+    });
+    Ok(())
+}
 
+fn present_hud(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
         let should_reposition = !window.is_visible().unwrap_or(false);
         runtime_log::log_runtime_info(&format!(
@@ -963,6 +1101,7 @@ pub fn show_hud(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn hide_hud(app: &AppHandle) -> Result<(), String> {
+    IS_HUD_WANTED.store(false, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(HUD_WINDOW_LABEL) {
         if window.is_visible().unwrap_or(false) {
             window.hide().map_err(|error| error.to_string())?;

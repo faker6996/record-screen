@@ -1,8 +1,16 @@
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[tauri::command]
 pub fn focus_launcher(app: AppHandle) -> Result<(), String> {
     crate::window::focus_launcher(&app)
+}
+
+#[tauri::command]
+pub fn take_missed_error(window: WebviewWindow) -> Option<String> {
+    // The HUD listens for errors too, but is only there during a recording.
+    (window.label() == crate::window::MAIN_WINDOW_LABEL)
+        .then(|| crate::take_missed_error(window.app_handle()))
+        .flatten()
 }
 
 #[tauri::command]

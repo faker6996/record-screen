@@ -3261,6 +3261,7 @@ dependencies = [
  "gdkwayland-sys",
  "glib",
  "gtk",
+ "libc",
  "permissions",
  "screenshot",
  "serde",
