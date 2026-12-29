@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [copy-45-old-1, copy-45-old-2, copy-45-old-3, copy-45-old-4, copy-45-old-5, copy-46-1, copy-46-2, copy-46-3, copy-46-4, copy-46-5]
+        run: [copy-45-old-6, copy-45-old-7, copy-45-old-8, copy-45-old-9, copy-46-6, copy-46-7, copy-46-8, copy-46-9, full-46-e, full-46-f, full-46-g, full-46-h]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

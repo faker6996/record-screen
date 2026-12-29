@@ -131,7 +131,8 @@ Ok 'overlay opens' ([bool]$o) ("{0:n0} ms" -f ((Get-Date) - $t).TotalMillisecond
 if ($o) { $r1 = @($o)[0].R; Ok 'overlay covers the screen' ($r1.L -le 0 -and $r1.T -le 0 -and $r1.R -ge $screen.Width -and $r1.B -ge $screen.Height) "$($r1.L),$($r1.T),$($r1.R),$($r1.B)" }
 Ok 'overlay has the focus' ([U]::Info([U]::GetForegroundWindow()).Title -eq 'Record Screen Screenshot') ([U]::Info([U]::GetForegroundWindow()).Title)
 [U]::Drag(200, 150, 600, 450); Start-Sleep -Milliseconds 700; Snap '06-region'
-[Windows.Forms.Clipboard]::Clear(); [U]::Keys($CTRL, $keyC); Start-Sleep 2; Ok 'closes after copying' (-not (Overlay))
+# Clearing it from here would make this script the owner of the clipboard, and the app would wait up to five seconds for its answer.
+cmd /c 'echo before| clip'; [U]::Keys($CTRL, $keyC); Start-Sleep 2; Ok 'closes after copying' (-not (Overlay))
 $img = [Windows.Forms.Clipboard]::GetImage(); Ok 'image on the clipboard' ([bool]$img) $(if ($img) { "$($img.Width)x$($img.Height)" })
 if ($img) {
   $img.Save("$Out\07-clipboard.png"); $bad = 0; $n = 0

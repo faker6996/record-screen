@@ -119,10 +119,10 @@ public static class C {
 '@
 $exe = Install $Setup; Start-Process $exe; Await { Launcher } 30 | Out-Null; Start-Sleep 7; [U]::Drag(725, 490, 725, 490); Start-Sleep 3
 Say "config: $((Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json).welcomeCompleted)"
-foreach ($i in 1..6) {
+foreach ($i in 1..8) {
   if ($i -ne 2) { StopApp; Start-Process $exe '--background'; Start-Sleep 6 } # the second one uses the running app
   [U]::SetCursorPos(20, 20) | Out-Null; [U]::Keys($CTRL, $SHIFT, $TWO); $o = Await { Overlay } 15; Start-Sleep 1
-  [U]::Drag(200, 150, 600, 450); Start-Sleep -Milliseconds 700; [Windows.Forms.Clipboard]::Clear()
+  [U]::Drag(200, 150, 600, 450); Start-Sleep -Milliseconds 700; if ($i -ne 8) { cmd /c 'echo before| clip' } else { [Windows.Forms.Clipboard]::Clear() } # the last one shows what a clipboard owner that does not answer costs
   $cpu = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
   Say "copy $i $([C]::Copy()) cpu $cpu"; if (Overlay) { Snap "stuck-$i"; [U]::Keys($ESC) }; Start-Sleep 1
 }
