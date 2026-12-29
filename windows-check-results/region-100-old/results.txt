@@ -1,0 +1,8 @@
+﻿
+mode: changed 0
+scale: get 0 min 0 max 3 set 0 result 0
+screen: 1920x1080
+rec launcher-region: asked 4.16s video 0.00s missing 4.16s bytes 0 finalized False
+  72.8s PASS overlay opens 
+record button at 49999 49999 0
+[1798512840] INFO: recording started | target=Full desktop | output=C:\Users\runneradmin\Movies\Record Screen\recording-1798512840.mp4 | encoder=Windows Media F
