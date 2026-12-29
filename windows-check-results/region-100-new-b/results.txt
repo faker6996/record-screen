@@ -1,0 +1,13 @@
+﻿
+  27.9s PASS settings saved 
+mode: changed 0
+scale: get 0 min 0 max 3 set 0 result 0
+screen: 1920x1080
+rec launcher-region: asked 4.16s video 2.37s missing 1.79s bytes 20492 finalized False
+  85.3s PASS overlay opens 
+record button at 937 532 2241
+controls: 294x62 at 1602,24
+rec shortcut: asked 4.20s video 3.63s missing 0.56s bytes 31701 finalized False
+[1798513429] INFO: recording started | target=Custom region · 300, 200 · 400 x 300 | output=C:\Users\runneradmin\Videos\region\recording-1798513428.mp4 | encode
+[1798513470] INFO: recording started | target=Custom region · 300, 200 · 400 x 300 | output=C:\Users\runneradmin\Videos\region\recording-1798513470.mp4 | encode
+[1798513500] INFO: recording started | target=Custom region · 300, 200 · 400 x 300 | output=C:\Users\runneradmin\Videos\region\recording-1798513499.mp4 | encode
