@@ -1,0 +1,13 @@
+﻿
+sound devices: Speakers (VB-Audio Virtual Cable) <SWD\MMDEVAPI\{0.0.0.00000000}.{48D0BB50-EA40-435E-B223-FC6B3B2A0DD5}> ; CABLE Output (VB-Audio Virtual Cable) <SWD\MMDEVAPI\{0.0.1.00000000}.{9A2DE1CC-9465-4D4E-A891-D6EFC152BDB5}>
+format {0.0.0.00000000}.{48d0bb50-ea40-435e-b223-fc6b3b2a0dd5} 48000 Hz, 2 ch, 32 bit
+format {0.0.1.00000000}.{9a2de1cc-9465-4d4e-a891-d6efc152bdb5} 44100 Hz, 2 ch, 32 bit
+config: True
+mic: asked 16.16 s, video 15.38 s, bytes 4448047
+system: asked 16.17 s, video 16.04 s, bytes 4492569
+both: asked 16.17 s, video 15.98 s, bytes 4486754
+{0.0.0.00000000}.{48d0bb50-ea40-435e-b223-fc6b3b2a0dd5} set 0
+{0.0.1.00000000}.{9a2de1cc-9465-4d4e-a891-d6efc152bdb5} set 0
+format {0.0.0.00000000}.{48d0bb50-ea40-435e-b223-fc6b3b2a0dd5} 96000 Hz, 2 ch, 32 bit
+format {0.0.1.00000000}.{9a2de1cc-9465-4d4e-a891-d6efc152bdb5} 44100 Hz, 2 ch, 32 bit
+formats: asked 16.17 s, video 15.98 s, bytes 4485556
