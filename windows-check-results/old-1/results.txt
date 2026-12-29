@@ -1,0 +1,27 @@
+﻿
+config: True
+moving window: 524670
+rec desktop-first: asked 5.16s video 2.80s missing 2.36s bytes 805285 finalized False
+rec desktop-second: asked 5.17s video 4.20s missing 0.97s bytes 1297616 finalized False
+rec window-first: asked 5.16s video 2.13s missing 3.03s bytes 38944 finalized False
+rec window-second: asked 5.17s video 3.20s missing 1.97s bytes 60599 finalized False
+rec desktop-first: asked 5.17s video 3.13s missing 2.03s bytes 1029513 finalized False
+rec desktop-second: asked 5.16s video 4.27s missing 0.89s bytes 1294816 finalized False
+rec window-first: asked 5.16s video 2.13s missing 3.02s bytes 39856 finalized False
+rec window-second: asked 5.16s video 3.23s missing 1.93s bytes 59158 finalized False
+rec desktop-first: asked 5.16s video 2.53s missing 2.63s bytes 785144 finalized False
+rec desktop-second: asked 5.17s video 4.07s missing 1.10s bytes 1290681 finalized False
+rec window-first: asked 5.16s video 2.10s missing 3.06s bytes 38350 finalized False
+rec window-second: asked 5.16s video 3.20s missing 1.96s bytes 60017 finalized False
+rec desktop-first: asked 5.16s video 3.10s missing 2.06s bytes 1025909 finalized False
+rec desktop-second: asked 5.16s video 4.23s missing 0.93s bytes 1296550 finalized False
+rec window-first: asked 5.16s video 2.17s missing 2.99s bytes 39614 finalized False
+rec window-second: asked 5.17s video 3.20s missing 1.97s bytes 60533 finalized False
+rec desktop-first: asked 5.16s video 3.17s missing 2.00s bytes 1025235 finalized False
+rec desktop-second: asked 5.16s video 4.27s missing 0.89s bytes 1302804 finalized False
+rec window-first: asked 5.17s video 2.13s missing 3.04s bytes 38821 finalized False
+rec window-second: asked 5.16s video 3.20s missing 1.96s bytes 58533 finalized False
+rec desktop-first: asked 5.15s video 3.10s missing 2.05s bytes 1023431 finalized False
+rec desktop-second: asked 5.16s video 4.23s missing 0.93s bytes 1294155 finalized False
+rec window-first: asked 5.16s video 2.10s missing 3.06s bytes 38483 finalized False
+rec window-second: asked 5.16s video 3.20s missing 1.96s bytes 59570 finalized False
