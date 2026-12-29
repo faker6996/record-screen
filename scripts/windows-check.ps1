@@ -131,7 +131,8 @@ Ok 'overlay opens' ([bool]$o) ("{0:n0} ms" -f ((Get-Date) - $t).TotalMillisecond
 if ($o) { $r1 = @($o)[0].R; Ok 'overlay covers the screen' ($r1.L -le 0 -and $r1.T -le 0 -and $r1.R -ge $screen.Width -and $r1.B -ge $screen.Height) "$($r1.L),$($r1.T),$($r1.R),$($r1.B)" }
 Ok 'overlay has the focus' ([U]::Info([U]::GetForegroundWindow()).Title -eq 'Record Screen Screenshot') ([U]::Info([U]::GetForegroundWindow()).Title)
 [U]::Drag(200, 150, 600, 450); Start-Sleep -Milliseconds 700; Snap '06-region'
-[Windows.Forms.Clipboard]::Clear(); [U]::Keys($CTRL, $keyC); Start-Sleep 2; Ok 'closes after copying' (-not (Overlay))
+# Clearing it from here would make this script the owner of the clipboard, and the app would wait up to five seconds for its answer.
+cmd /c 'echo before| clip'; [U]::Keys($CTRL, $keyC); Start-Sleep 2; Ok 'closes after copying' (-not (Overlay))
 $img = [Windows.Forms.Clipboard]::GetImage(); Ok 'image on the clipboard' ([bool]$img) $(if ($img) { "$($img.Width)x$($img.Height)" })
 if ($img) {
   $img.Save("$Out\07-clipboard.png"); $bad = 0; $n = 0
@@ -162,7 +163,12 @@ foreach ($mic in $true, $false) {
   foreach ($i in 1..15) { [U]::SetCursorPos(300 + 4 * $i, 300) | Out-Null; Start-Sleep -Milliseconds 40 }
   [U]::Keys($CTRL, $SHIFT, $keyR); $held.Stop(); Start-Sleep 7; Snap "11-recorded-$mic"
   $v = @(Get-ChildItem "$env:USERPROFILE\Videos\rec-$mic" -File -ErrorAction SilentlyContinue); Ok 'video written' ($v.Count -ge 1 -and $v[0].Length -gt 20000) (($v | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')
-  $length = if ($v.Count) { Mp4Seconds $v[0].FullName } else { 0 }; Ok 'nothing missing at the start' ($held.Elapsed.TotalSeconds - $length -lt 1.2) ("{0:n1} of {1:n1} s" -f $length, $held.Elapsed.TotalSeconds)
+  # The app logs how long the first picture took, and its controls say "Preparing" until then. A slow
+  # computer may need a while for that, but from then on nothing may be missing.
+  $length = if ($v.Count) { Mp4Seconds $v[0].FullName } else { 0 }; $ready = AppLog | Select-String 'controller_ready_ms=(\d+)' | Select-Object -Last 1
+  $ready = if ($ready) { [int]$ready.Matches[0].Groups[1].Value / 1000 } else { 0 }; $due = $held.Elapsed.TotalSeconds - $ready
+  Ok 'recording starts soon' ($ready -gt 0 -and $ready -lt 3) ("{0:n2} s" -f $ready)
+  Ok 'nothing missing after the start' ($due - $length -lt 0.6) ("{0:n2} of {1:n2} s" -f $length, $due)
   if ($v.Count -and $v[0].Length -lt 8MB) { Copy-Item $v[0].FullName "$Out\recording-$mic$($v[0].Extension)" }
   $seen = [U]::StopWatching(); Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
 }
