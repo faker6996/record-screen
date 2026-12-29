@@ -536,12 +536,15 @@ pub fn list_capture_targets() -> Vec<CaptureTargetOption> {
     targets
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn preview_target_bounds(
     capture_target_id: &str,
     region_x: u32,
     region_y: u32,
     region_width: u32,
     region_height: u32,
+    region_source_origin_x: i32,
+    region_source_origin_y: i32,
 ) -> Result<(i32, i32, u32, u32), CaptureError> {
     let target = resolve_target(&RecordingOptions {
         output_path: std::env::temp_dir().join("record-screen-preview.mp4"),
@@ -557,8 +560,8 @@ pub fn preview_target_bounds(
         region_width,
         region_height,
         region_source_capture_target_id: FULL_DESKTOP_TARGET_ID.to_string(),
-        region_source_origin_x: 0,
-        region_source_origin_y: 0,
+        region_source_origin_x,
+        region_source_origin_y,
         region_source_scale_factor_milli: 1000,
     })?;
     let (width, height) = target.video_size.unwrap_or((640, 360));
@@ -623,8 +626,8 @@ pub(crate) fn resolve_target(options: &RecordingOptions) -> Result<ResolvedTarge
                 options.region_x, options.region_y, options.region_width, options.region_height
             ),
             source: "desktop".to_string(),
-            offset_x: Some(options.region_x as i32),
-            offset_y: Some(options.region_y as i32),
+            offset_x: Some(options.region_source_origin_x + options.region_x as i32),
+            offset_y: Some(options.region_source_origin_y + options.region_y as i32),
             video_size: Some((options.region_width.max(64), options.region_height.max(64))),
         });
     }
@@ -945,6 +948,9 @@ fn run_native_recording_thread(
     // The microphone is on by default, which must not stop a PC without one from recording. One
     // that is there but fails still reports its error, so that nobody loses their voice unnoticed.
     options.mic_enabled = options.mic_enabled && super::native_audio_backend::has_microphone();
+    if options.capture_target_id == CUSTOM_REGION_TARGET_ID {
+        place_region_in_picture(&mut options, &query_monitors()?);
+    }
 
     if let Some(monitors) = desktop_composite_monitors(&options)? {
         return run_multi_monitor_native_recording_thread(
@@ -1712,32 +1718,44 @@ fn build_native_crop_rect_from_dimensions(
         return None;
     }
 
-    let source_scale = (options.region_source_scale_factor_milli.max(1) as f64) / 1000.0;
-    if source_scale <= 0.0 || source_width == 0 || source_height == 0 {
+    let (x, y) = (options.region_x, options.region_y);
+    if x >= source_width || y >= source_height {
         return None;
     }
-
-    let x =
-        ((options.region_x as i32 - options.region_source_origin_x).max(0) as f64) / source_scale;
-    let y =
-        ((options.region_y as i32 - options.region_source_origin_y).max(0) as f64) / source_scale;
-    if x >= source_width as f64 || y >= source_height as f64 {
-        return None;
-    }
-
-    let width = ((options.region_width.max(1) as f64) / source_scale)
-        .max(1.0)
-        .min(source_width as f64 - x);
-    let height = ((options.region_height.max(1) as f64) / source_scale)
-        .max(1.0)
-        .min(source_height as f64 - y);
 
     Some(CropRect {
-        x: x.floor() as u32,
-        y: y.floor() as u32,
-        width: width.floor().max(1.0) as u32,
-        height: height.floor().max(1.0) as u32,
+        x,
+        y,
+        width: options.region_width.clamp(1, source_width - x),
+        height: options.region_height.clamp(1, source_height - y),
     })
+}
+
+/// Moves a region that is relative to its monitor to where that monitor is in the recorded picture,
+/// which starts at the top left monitor when it shows all of them. Everything is in physical
+/// pixels, so the scale factor of the monitor does not matter.
+fn place_region_in_picture(options: &mut RecordingOptions, monitors: &[MonitorDescriptor]) {
+    if options.capture_target_id != CUSTOM_REGION_TARGET_ID {
+        return;
+    }
+    let source_id = options.region_source_capture_target_id.as_str();
+    let source_monitors = monitors.iter().filter(|monitor| {
+        source_id == FULL_DESKTOP_TARGET_ID
+            || source_id.strip_prefix(MONITOR_TARGET_PREFIX) == Some(monitor.device_name.as_str())
+    });
+    let Some((left, top)) = source_monitors
+        .map(|monitor| (monitor.x, monitor.y))
+        .reduce(|first, next| (first.0.min(next.0), first.1.min(next.1)))
+    else {
+        return;
+    };
+    let place = |position: u32, origin: i32, start: i32| {
+        (i64::from(position) + i64::from(origin) - i64::from(start)).max(0) as u32
+    };
+    options.region_x = place(options.region_x, options.region_source_origin_x, left);
+    options.region_y = place(options.region_y, options.region_source_origin_y, top);
+    options.region_source_origin_x = left;
+    options.region_source_origin_y = top;
 }
 
 #[cfg(target_os = "windows")]
@@ -2426,10 +2444,13 @@ fn display_ordinal(device_name: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MONITOR_TARGET_PREFIX, native_recording_runtime_supported,
-        native_recording_unsupported_reason,
+        CropRect, MONITOR_TARGET_PREFIX, MonitorDescriptor, build_native_crop_rect_from_dimensions,
+        native_recording_runtime_supported, native_recording_unsupported_reason,
+        place_region_in_picture,
     };
-    use capture::{CUSTOM_REGION_TARGET_ID, DEFAULT_AUDIO_INPUT_ID, RecordingOptions};
+    use capture::{
+        CUSTOM_REGION_TARGET_ID, DEFAULT_AUDIO_INPUT_ID, FULL_DESKTOP_TARGET_ID, RecordingOptions,
+    };
     use std::path::PathBuf;
 
     fn recording_options(capture_target_id: &str) -> RecordingOptions {
@@ -2451,6 +2472,75 @@ mod tests {
             region_source_origin_y: 0,
             region_source_scale_factor_milli: 1000,
         }
+    }
+
+    fn monitor(name: &str, x: i32, y: i32) -> MonitorDescriptor {
+        MonitorDescriptor {
+            device_name: name.to_string(),
+            label: name.to_string(),
+            width: 1920,
+            height: 1080,
+            x,
+            y,
+            primary: x == 0,
+        }
+    }
+
+    /// A 640 x 360 region at 100, 50 on the monitor whose origin is `origin`.
+    fn region_on(source_id: &str, origin: (i32, i32), scale_factor_milli: u32) -> RecordingOptions {
+        RecordingOptions {
+            region_x: 100,
+            region_y: 50,
+            region_source_capture_target_id: source_id.to_string(),
+            region_source_origin_x: origin.0,
+            region_source_origin_y: origin.1,
+            region_source_scale_factor_milli: scale_factor_milli,
+            ..recording_options(CUSTOM_REGION_TARGET_ID)
+        }
+    }
+
+    fn crop_at(x: u32, y: u32) -> Option<CropRect> {
+        Some(CropRect {
+            x,
+            y,
+            width: 640,
+            height: 360,
+        })
+    }
+
+    #[test]
+    fn a_scaled_monitor_does_not_move_or_shrink_the_region() {
+        let mut options = region_on(FULL_DESKTOP_TARGET_ID, (0, 0), 1500);
+        place_region_in_picture(&mut options, &[monitor("DISPLAY1", 0, 0)]);
+        assert_eq!(
+            build_native_crop_rect_from_dimensions(&options, 1920, 1080),
+            crop_at(100, 50)
+        );
+    }
+
+    #[test]
+    fn a_region_stays_on_its_monitor_in_a_picture_of_all_of_them() {
+        let monitors = [monitor("DISPLAY1", 0, 0), monitor("DISPLAY2", -1920, 200)];
+        for (origin, expected) in [((0, 0), (2020, 50)), ((-1920, 200), (100, 250))] {
+            let mut options = region_on(FULL_DESKTOP_TARGET_ID, origin, 1000);
+            place_region_in_picture(&mut options, &monitors);
+            assert_eq!(
+                build_native_crop_rect_from_dimensions(&options, 3840, 1280),
+                crop_at(expected.0, expected.1)
+            );
+        }
+    }
+
+    #[test]
+    fn a_region_in_a_picture_of_its_own_monitor_keeps_its_position() {
+        let monitors = [monitor("DISPLAY1", 0, 0), monitor("DISPLAY2", 1920, 0)];
+        let source_id = format!("{MONITOR_TARGET_PREFIX}DISPLAY2");
+        let mut options = region_on(&source_id, (1920, 0), 1250);
+        place_region_in_picture(&mut options, &monitors);
+        assert_eq!(
+            build_native_crop_rect_from_dimensions(&options, 1920, 1080),
+            crop_at(100, 50)
+        );
     }
 
     #[test]

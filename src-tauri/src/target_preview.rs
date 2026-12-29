@@ -38,6 +38,8 @@ pub fn preview_bounds_for_target_with_title(
             settings.region_y,
             settings.region_width,
             settings.region_height,
+            settings.region_source_origin_x,
+            settings.region_source_origin_y,
         )
         .ok()
         .map(|(x, y, width, height)| PreviewPresentation {

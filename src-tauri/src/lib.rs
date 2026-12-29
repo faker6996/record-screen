@@ -306,6 +306,9 @@ pub(crate) fn register_shortcuts(app: &AppHandle) -> Result<Vec<ShortcutIssue>, 
 pub(crate) fn handle_shortcut_action(app: &AppHandle, action: ShortcutAction) {
     match action {
         ShortcutAction::ToggleRecording => {
+            if screenshot::request_recording(app) {
+                return;
+            }
             if let Err(error) = recording::toggle_recording(app) {
                 emit_runtime_error(app, &error);
             }
@@ -438,6 +441,8 @@ pub fn run() {
             commands::screenshot::show_screenshot_overlay,
             commands::screenshot::copy_screenshot,
             commands::screenshot::save_screenshot,
+            commands::screenshot::get_screenshot_recording_choices,
+            commands::screenshot::record_screenshot_region,
             commands::screenshot::cancel_screenshot,
             commands::settings::pick_screenshot_directory,
             commands::settings::update_launch_on_login,
@@ -450,6 +455,7 @@ pub fn run() {
             commands::settings::pick_output_directory,
             commands::settings::update_output_directory,
             commands::settings::update_quality_preset,
+            commands::updates::open_release_page,
             commands::window::focus_launcher,
             commands::window::take_missed_error,
             commands::window::hide_hud,

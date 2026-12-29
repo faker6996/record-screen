@@ -149,12 +149,15 @@ mod platform {
         inputs
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn preview_target_bounds(
         capture_target_id: &str,
         region_x: u32,
         region_y: u32,
         region_width: u32,
         region_height: u32,
+        region_source_origin_x: i32,
+        region_source_origin_y: i32,
     ) -> Result<(i32, i32, u32, u32), CaptureError> {
         super::native_capture_backend::preview_target_bounds(
             capture_target_id,
@@ -162,6 +165,8 @@ mod platform {
             region_y,
             region_width,
             region_height,
+            region_source_origin_x,
+            region_source_origin_y,
         )
     }
 
@@ -416,6 +421,8 @@ pub fn preview_target_bounds(
     _region_y: u32,
     _region_width: u32,
     _region_height: u32,
+    _region_source_origin_x: i32,
+    _region_source_origin_y: i32,
 ) -> Result<(i32, i32, u32, u32), capture::CaptureError> {
     Err(capture::CaptureError::UnsupportedPlatform)
 }

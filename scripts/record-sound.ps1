@@ -98,6 +98,7 @@ function Rec($name, $dir, $sec = 5) {
   Say ("rec {0}: asked {1:n2}s video {2:n2}s missing {3:n2}s bytes {4} finalized {5}" -f $name, (($t1 - $t0) / 1000), $len, (($t1 - $t0) / 1000 - $len), $v.Length, [bool]$ok); $v
 }
 
+foreach ($root in 'HKCU:', 'HKLM:') { foreach ($k in '', '\NonPackaged') { $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$k"; if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null }; Set-ItemProperty $key Value 'Allow' } }
 Say "sound devices: $((Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FriendlyName) <$($_.InstanceId)>" }) -join ' ; ')"
 # Ten seconds of a 440 Hz tone, repeated for as long as the test runs.
 $rate = 44100; $n = $rate * 10; $ms = New-Object IO.MemoryStream; $bw = New-Object IO.BinaryWriter $ms

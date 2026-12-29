@@ -168,6 +168,60 @@ test.describe('capture page', () => {
   })
 })
 
+test.describe('blocked microphone', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__RECORD_SCREEN_MOCK_MICROPHONE_ERROR__ =
+        'recording backend is unavailable: Windows is blocking the microphone for desktop apps.'
+    })
+    await page.goto('/')
+    await page.getByTestId('recorder-record-button').click()
+  })
+
+  test('says why nothing was recorded and records without it on request', async ({ page }) => {
+    const notice = page.getByRole('alert')
+    await expect(notice).toContainText('The microphone is blocked')
+    await expect(notice.getByRole('button', { name: 'Open microphone settings' })).toBeVisible()
+
+    // Two presses within 0.8 seconds count as one, and nobody reads the notice faster than that.
+    await page.waitForTimeout(900)
+    await notice.getByRole('button', { name: 'Turn off microphone and record' }).click()
+    await expect(page.getByTestId('recorder-status-pill')).toHaveText('recording')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByText('Audio off')).toBeVisible()
+  })
+})
+
+test.describe('updates', () => {
+  async function openWithLatestVersion(page: Page, version: string) {
+    await page.addInitScript((latestVersion) => {
+      window.__RECORD_SCREEN_MOCK_LATEST_VERSION__ = latestVersion
+    }, version)
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'Ready to Record' })).toBeVisible()
+  }
+
+  test('offers a newer version until the check is turned off', async ({ page }) => {
+    await openWithLatestVersion(page, '99.10.0')
+    const update = page.getByRole('button', { name: 'Get version 99.10.0' })
+    await expect(update).toBeVisible()
+
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(update).toHaveCount(0)
+
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Ready to Record' })).toBeVisible()
+    await expect(update).toHaveCount(0)
+  })
+
+  test('says nothing about the same or an older version', async ({ page }) => {
+    await openWithLatestVersion(page, '0.1.9')
+    await expect(page.getByText(/^v\d/)).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Get version/ })).toHaveCount(0)
+  })
+})
+
 test.describe('first run', () => {
   async function openAsNewUser(page: Page, state: 'available' | 'manual' | 'ready') {
     await page.addInitScript((printKeyState) => {

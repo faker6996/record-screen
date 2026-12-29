@@ -7,6 +7,8 @@ import {
   Grid2x2,
   Hash,
   Highlighter,
+  Mic,
+  MicOff,
   Minus,
   MousePointer2,
   Pencil,
@@ -15,8 +17,11 @@ import {
   Square,
   Type,
   Undo2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react'
+import type { RecordingChoices } from '../../../services/screenshot-client'
 import { computeToolbarPosition, displayForRect, imageToCssRect } from '../model/geometry'
 import {
   ANNOTATION_COLORS,
@@ -118,6 +123,11 @@ export interface ScreenshotToolbarProps {
   onCopy: () => void
   onSaveQuick: () => void
   onSaveDialog: () => void
+  /** Null hides the recording controls. */
+  recordingChoices: RecordingChoices | null
+  onToggleMicrophone: () => void
+  onToggleSystemAudio: (enabled: boolean) => void
+  onRecord: () => void
   onCancel: () => void
 }
 
@@ -140,6 +150,10 @@ export const ScreenshotToolbar = memo(function ScreenshotToolbar({
   onCopy,
   onSaveQuick,
   onSaveDialog,
+  recordingChoices,
+  onToggleMicrophone,
+  onToggleSystemAudio,
+  onRecord,
   onCancel,
 }: ScreenshotToolbarProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -338,6 +352,21 @@ export const ScreenshotToolbar = memo(function ScreenshotToolbar({
           >
             <FolderDown aria-hidden="true" size={16} strokeWidth={1.9} />
           </button>
+        </div>
+
+        <span className="screenshot-toolbar__divider" aria-hidden="true" />
+
+        {recordingChoices ? (
+          <RecordingControls
+            choices={recordingChoices}
+            isSubmitting={isSubmitting}
+            onToggleMicrophone={onToggleMicrophone}
+            onToggleSystemAudio={onToggleSystemAudio}
+            onRecord={onRecord}
+          />
+        ) : null}
+
+        <div className="screenshot-toolbar__group">
           <button
             type="button"
             className="screenshot-toolbar__btn screenshot-toolbar__btn--danger"
@@ -364,3 +393,72 @@ export const ScreenshotToolbar = memo(function ScreenshotToolbar({
     </div>
   )
 })
+
+interface RecordingControlsProps {
+  choices: RecordingChoices
+  isSubmitting: boolean
+  onToggleMicrophone: () => void
+  onToggleSystemAudio: (enabled: boolean) => void
+  onRecord: () => void
+}
+
+function RecordingControls({
+  choices,
+  isSubmitting,
+  onToggleMicrophone,
+  onToggleSystemAudio,
+  onRecord,
+}: RecordingControlsProps) {
+  const { micEnabled, systemAudioEnabled, supportsSystemAudio } = choices
+  const MicrophoneIcon = micEnabled ? Mic : MicOff
+  const SystemAudioIcon = systemAudioEnabled ? Volume2 : VolumeX
+  return (
+    <>
+      <div className="screenshot-toolbar__group" role="group" aria-label="Record a video">
+        <button
+          type="button"
+          className={`screenshot-toolbar__btn ${
+            micEnabled ? 'screenshot-toolbar__btn--active' : ''
+          }`}
+          aria-label="Record the microphone"
+          aria-pressed={micEnabled}
+          title={micEnabled ? 'Microphone: on' : 'Microphone: off'}
+          data-testid="screenshot-record-microphone"
+          disabled={isSubmitting}
+          onClick={onToggleMicrophone}
+        >
+          <MicrophoneIcon aria-hidden="true" size={16} strokeWidth={1.9} />
+        </button>
+        {supportsSystemAudio ? (
+          <button
+            type="button"
+            className={`screenshot-toolbar__btn ${
+              systemAudioEnabled ? 'screenshot-toolbar__btn--active' : ''
+            }`}
+            aria-label="Record the system audio"
+            aria-pressed={systemAudioEnabled}
+            title={systemAudioEnabled ? 'System audio: on' : 'System audio: off'}
+            data-testid="screenshot-record-system-audio"
+            disabled={isSubmitting}
+            onClick={() => onToggleSystemAudio(!systemAudioEnabled)}
+          >
+            <SystemAudioIcon aria-hidden="true" size={16} strokeWidth={1.9} />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="screenshot-toolbar__btn screenshot-toolbar__btn--record"
+          title="Record a video of this region"
+          data-testid="screenshot-record"
+          disabled={isSubmitting}
+          onClick={onRecord}
+        >
+          <span className="screenshot-toolbar__record-dot" aria-hidden="true" />
+          Record
+        </button>
+      </div>
+
+      <span className="screenshot-toolbar__divider" aria-hidden="true" />
+    </>
+  )
+}

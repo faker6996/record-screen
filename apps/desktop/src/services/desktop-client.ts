@@ -20,7 +20,25 @@ declare global {
     __TAURI_INTERNALS__?: unknown
     /** Web preview only: starts as a new user with this Print key. */
     __RECORD_SCREEN_MOCK_PRINT_KEY__?: PrintKeyStatus
+    /** Web preview only: the version that GitHub offers. */
+    __RECORD_SCREEN_MOCK_LATEST_VERSION__?: string
+    /** Web preview only: recordings with a microphone fail with this error. */
+    __RECORD_SCREEN_MOCK_MICROPHONE_ERROR__?: string
   }
+}
+
+const LATEST_RELEASE_URL =
+  'https://api.github.com/repos/faker6996/record-screen/releases/latest'
+/** A release starts without the installers that take longer to build. */
+const INSTALLER_SUFFIXES: Partial<Record<string, string>> = {
+  linux: '.deb',
+  macos: '.dmg',
+  windows: '-setup.exe',
+}
+
+interface GitHubRelease {
+  tag_name: string
+  assets: Array<{ name: string }>
 }
 
 const mockSnapshot: BootstrapSnapshot = {
@@ -382,6 +400,9 @@ async function command<T>(
         return structuredClone(mockSnapshot.audioInputs) as T
       case 'toggle_recording':
         if (mockSnapshot.recorder.status === 'idle') {
+          if (mockSnapshot.recorder.micEnabled && window.__RECORD_SCREEN_MOCK_MICROPHONE_ERROR__) {
+            throw window.__RECORD_SCREEN_MOCK_MICROPHONE_ERROR__
+          }
           clearMockRecordingTimers()
           mockRecordingElapsedSeconds = 0
           mockSnapshot.recorder.status = 'recording'
@@ -603,6 +624,7 @@ async function command<T>(
       case 'open_recording':
       case 'reveal_recording_in_folder':
       case 'open_permission_settings':
+      case 'open_release_page':
         return undefined as T
       case 'get_recording_preview_url':
         return '' as T
@@ -839,6 +861,25 @@ export const desktopClient = {
   },
   requestPermission(permissionName: string) {
     return command<PermissionCheck[]>('request_permission', { permissionName })
+  },
+  /** The newest version with an installer for this platform, or `null`. */
+  async getLatestVersion(platform: string) {
+    if (!isTauriRuntime()) {
+      return window.__RECORD_SCREEN_MOCK_LATEST_VERSION__ ?? null
+    }
+
+    const response = await fetch(LATEST_RELEASE_URL)
+    if (!response.ok) {
+      throw new Error(`GitHub answered ${response.status}`)
+    }
+    const release = (await response.json()) as GitHubRelease
+    const suffix = INSTALLER_SUFFIXES[platform]
+    const hasInstaller =
+      suffix !== undefined && release.assets.some((asset) => asset.name.endsWith(suffix))
+    return hasInstaller ? release.tag_name.replace(/^v/, '') : null
+  },
+  openReleasePage() {
+    return command<void>('open_release_page')
   },
   openPermissionSettings(permissionName: string) {
     return command<void>('open_permission_settings', { permissionName })

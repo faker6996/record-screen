@@ -16,7 +16,7 @@ use std::{
 use windows::{
     Win32::{
         Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-        Foundation::RPC_E_CHANGED_MODE,
+        Foundation::{E_ACCESSDENIED, RPC_E_CHANGED_MODE},
         Media::Audio::{
             AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
             DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IMMDevice,
@@ -29,6 +29,9 @@ use windows::{
     },
     core::{HSTRING, PWSTR},
 };
+
+/// The launcher recognizes this text and offers a way out, see `microphone-access.ts`.
+pub const MICROPHONE_BLOCKED_MESSAGE: &str = "Windows is blocking the microphone for desktop apps.";
 
 pub struct WasapiWindowsAudioBackend;
 
@@ -946,25 +949,30 @@ fn build_wasapi_client_objects(
     endpoint_role: String,
     endpoint_id_override: Option<String>,
 ) -> Result<WasapiClientObjects, String> {
+    // The privacy switch only covers microphones, not the sound that is playing.
+    let describe = |error: windows::core::Error| {
+        if !loopback && error.code() == E_ACCESSDENIED {
+            MICROPHONE_BLOCKED_MESSAGE.to_string()
+        } else {
+            error.message().to_string()
+        }
+    };
     let com_scope = ComScope::init()?;
     let enumerator: IMMDeviceEnumerator =
-        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .map_err(|error| error.message().to_string())?;
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(describe)?;
     let device = if let Some(endpoint_id) = endpoint_id_override {
         match unsafe { enumerator.GetDevice(&HSTRING::from(endpoint_id)) } {
             Ok(device) => device,
             Err(_) => unsafe { enumerator.GetDefaultAudioEndpoint(dataflow, eConsole) }
-                .map_err(|error| error.message().to_string())?,
+                .map_err(describe)?,
         }
     } else {
-        unsafe { enumerator.GetDefaultAudioEndpoint(dataflow, eConsole) }
-            .map_err(|error| error.message().to_string())?
+        unsafe { enumerator.GetDefaultAudioEndpoint(dataflow, eConsole) }.map_err(describe)?
     };
     let endpoint_id = device_id_string(&device)?;
-    let audio_client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
-        .map_err(|error| error.message().to_string())?;
-    let mix_format =
-        unsafe { audio_client.GetMixFormat() }.map_err(|error| error.message().to_string())?;
+    let audio_client: IAudioClient =
+        unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(describe)?;
+    let mix_format = unsafe { audio_client.GetMixFormat() }.map_err(describe)?;
     let mix = unsafe { *mix_format };
     let source_sample_format = detect_sample_format(mix.wBitsPerSample);
     let source_bits_per_sample = mix.wBitsPerSample.max(8);
@@ -978,7 +986,7 @@ fn build_wasapi_client_objects(
                 Some(&mut default_device_period_100ns),
                 Some(&mut minimum_device_period_100ns),
             )
-            .map_err(|error| error.message().to_string())?;
+            .map_err(describe)?;
     }
     let _ = minimum_device_period_100ns;
     let stream_flags = if loopback {
@@ -996,12 +1004,11 @@ fn build_wasapi_client_objects(
                 mix_format,
                 None,
             )
-            .map_err(|error| error.message().to_string())?;
+            .map_err(describe)?;
     }
-    let buffer_frames =
-        unsafe { audio_client.GetBufferSize() }.map_err(|error| error.message().to_string())?;
+    let buffer_frames = unsafe { audio_client.GetBufferSize() }.map_err(describe)?;
     let capture_client: IAudioCaptureClient =
-        unsafe { audio_client.GetService() }.map_err(|error| error.message().to_string())?;
+        unsafe { audio_client.GetService() }.map_err(describe)?;
     unsafe {
         CoTaskMemFree(Some(mix_format.cast()));
     }
@@ -1400,6 +1407,13 @@ pub fn has_microphone() -> bool {
         Ok(count)
     };
     count().map_or(true, |count| count > 0)
+}
+
+/// Whether the privacy settings of Windows keep desktop apps away from the microphone.
+#[cfg(target_os = "windows")]
+pub fn microphone_is_blocked() -> bool {
+    build_wasapi_client_foundation(eCapture, false, "microphone".to_string(), None)
+        .is_err_and(|error| error == MICROPHONE_BLOCKED_MESSAGE)
 }
 
 #[cfg(target_os = "windows")]

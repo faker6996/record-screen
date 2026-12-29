@@ -416,4 +416,59 @@ test.describe('screenshot annotation editor', () => {
       expect(pixelAt(exported, x, y)).toEqual(expectedSourcePixel(440 + x, 160 + y))
     }
   })
+
+  test('records the selected region with the chosen sound', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await openScreenshotSurface(page)
+    await drag(page, 100, 100, 340, 300)
+
+    const microphone = page.getByTestId('screenshot-record-microphone')
+    const systemAudio = page.getByTestId('screenshot-record-system-audio')
+    await expect(microphone).toHaveAttribute('aria-pressed', 'true')
+    await microphone.click()
+    await expect(microphone).toHaveAttribute('aria-pressed', 'false')
+    await systemAudio.click()
+    await expect(systemAudio).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByTestId('screenshot-record').click()
+    await expect
+      .poll(() => page.evaluate(() => window.__RECORD_SCREEN_SCREENSHOT_RESULT__))
+      .toEqual({
+        action: 'record',
+        region: { x: 100, y: 100, width: 240, height: 200 },
+        choices: { micEnabled: false, systemAudioEnabled: true, supportsSystemAudio: true },
+      })
+  })
+
+  test('the recording shortcut records the selection and asks for one first', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await openScreenshotSurface(page)
+    const pressShortcut = () =>
+      page.evaluate(() => window.dispatchEvent(new Event('screenshot://record-requested')))
+
+    await pressShortcut()
+    await expect(page.locator('.screenshot__notice')).toContainText('Drag over the part')
+
+    await drag(page, 100, 100, 150, 300)
+    await pressShortcut()
+    await expect(page.getByTestId('screenshot-action-error')).toContainText('64 × 64')
+    expect(await page.evaluate(() => window.__RECORD_SCREEN_SCREENSHOT_RESULT__)).toBeUndefined()
+
+    await drag(page, 400, 100, 600, 300)
+    await pressShortcut()
+    await expect
+      .poll(() => page.evaluate(() => window.__RECORD_SCREEN_SCREENSHOT_RESULT__?.region))
+      .toEqual({ x: 400, y: 100, width: 200, height: 200 })
+  })
+
+  test('has no recording controls when a region cannot be recorded', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__RECORD_SCREEN_SCREENSHOT_RECORDING__ = null
+    })
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await openScreenshotSurface(page)
+    await drag(page, 100, 100, 340, 300)
+    await expect(page.getByTestId('screenshot-copy')).toBeVisible()
+    await expect(page.getByTestId('screenshot-record')).toHaveCount(0)
+  })
 })

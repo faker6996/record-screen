@@ -433,6 +433,13 @@
   overflow-wrap: anywhere;
 }
 
+.notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+}
+
 .notice--danger {
   border-color: var(--recorder-error-border);
   background: var(--recorder-error-bg);
