@@ -1,14 +1,5 @@
-﻿[1m[92m   Compiling[0m quote v1.0.45
-[1m[92m   Compiling[0m windows-link v0.2.1
-[1m[92m   Compiling[0m windows-strings v0.5.1
-[1m[92m   Compiling[0m windows-result v0.4.1
-[1m[92m   Compiling[0m serde_core v1.0.228
-[1m[92m   Compiling[0m thiserror v2.0.18
-[1m[92m   Compiling[0m serde v1.0.228
-[1m[92m   Compiling[0m windows-threading v0.2.1
-[1m[92m   Compiling[0m syn v2.0.117
+﻿[1m[92m   Compiling[0m windows-implement v0.60.2
 [1m[92m   Compiling[0m windows-interface v0.59.3
-[1m[92m   Compiling[0m windows-implement v0.60.2
 [1m[92m   Compiling[0m serde_derive v1.0.228
 [1m[92m   Compiling[0m thiserror-impl v2.0.18
 [1m[92m   Compiling[0m windows-core v0.62.2
@@ -18,39 +9,48 @@
 [1m[92m   Compiling[0m windows v0.62.2
 [1m[92m   Compiling[0m capture v0.1.0 (D:\a\record-screen\record-screen\crates\capture)
 [1m[92m   Compiling[0m capture-windows v0.1.0 (D:\a\record-screen\record-screen\crates\capture-windows)
-[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 30.38s
-[1m[92m     Running[0m unittests src\lib.rs (target\debug\build\capture-windows/0eb49bf66f70f106\out\capture_windows-0eb49bf66f70f106.exe)
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 40.19s
+[1m[92m     Running[0m unittests src\lib.rs (target\debug\build\capture-windows/c0487b8343be2ed4\out\capture_windows-c0487b8343be2ed4.exe)
 
-running 13 tests
+running 22 tests
+test audio_mixer::tests::a_late_packet_does_not_move_the_ones_after_it ... ok
+test audio_mixer::tests::adds_the_sound_of_both_devices ... ok
+test audio_mixer::tests::leaves_out_what_was_heard_before_the_video ... ok
+test audio_mixer::tests::loud_sounds_do_not_wrap_around ... ok
+test audio_mixer::tests::a_sound_after_a_pause_keeps_its_time ... ok
+test audio_mixer::tests::the_sound_track_is_never_empty ... ok
 test native_audio_backend::tests::builds_route_plan_from_runtime_plan ... ok
-test native_audio_backend::tests::builds_runtime_plan_from_endpoint_report ... ok
 test native_audio_backend::tests::builds_runtime_intent_from_route_plan ... ok
+test native_audio_backend::tests::builds_runtime_plan_from_endpoint_report ... ok
+test audio_mixer::tests::a_shaky_clock_does_not_cut_a_running_sound ... ok
 test native_audio_backend::tests::follows_the_windows_defaults ... ok
 test native_audio_backend::tests::guesses_by_name_without_a_default ... ok
 test native_capture_backend::tests::a_region_in_a_picture_of_its_own_monitor_keeps_its_position ... ok
 test native_capture_backend::tests::a_region_stays_on_its_monitor_in_a_picture_of_all_of_them ... ok
 test native_capture_backend::tests::a_scaled_monitor_does_not_move_or_shrink_the_region ... ok
+test audio_mixer::tests::silent_speakers_do_not_hold_up_the_microphone ... ok
 test native_capture_backend::tests::mic_plus_system_audio_is_not_blocked_by_native_policy ... ok
 test native_encoder_backend::tests::output_plan_uses_expected_profile_for_1080p30 ... ok
 test native_encoder_backend::tests::sample_bridge_plan_uses_expected_duration_for_30fps ... ok
 test native_audio_backend::tests::builds_start_plan_from_discovered_inputs ... ok
 test native_capture_backend::tests::custom_region_is_supported_by_native_policy ... ok
+test audio_mixer::tests::follows_the_clock_when_a_device_drifts ... ok
 
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
 
-targets in 0 ms, inputs in 5 ms
+targets in 0 ms, inputs in 7 ms
 NEW full-desktop | Full desktop | Record the entire active desktop layout across all connected displays.
 NEW monitor:\\.\DISPLAY1 | Display 0 (Primary) | 1024 x 768 at 0, 0
-NEW window:66120 | Window · Windows (C:) - File Explorer | explorer · 800 x 600
-NEW window:852598 | Window · Untitled - Paint | mspaint · 819 x 614
-NEW window:262286 | Window · Untitled - Notepad | notepad · 768 x 519
-NEW window:66394 | Window · Task Manager | Taskmgr · 780 x 590
-NEW window:131428 | Window · C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent | WindowsTerminal · 1044 x 635
+NEW window:196756 | Window · Windows (C:) - File Explorer | explorer · 800 x 600
+NEW window:262684 | Window · Untitled - Paint | mspaint · 819 x 614
+NEW window:262170 | Window · Untitled - Notepad | notepad · 768 x 519
+NEW window:66356 | Window · Task Manager | Taskmgr · 780 x 590
+NEW window:131390 | Window · C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent | WindowsTerminal · 1044 x 635
 INPUT default | Default input
 test print_targets ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-OLD window:66120 | Windows (C:) - File Explorer | explorer 800 x 600
-OLD window:852598 | Untitled - Paint | mspaint 819 x 614
-OLD window:262286 | Untitled - Notepad | notepad 768 x 519
-OLD window:66394 | Task Manager | Taskmgr 780 x 590
-OLD window:131428 | C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent | WindowsTerminal 1044 x 635
+OLD window:196756 | Windows (C:) - File Explorer | explorer 800 x 600
+OLD window:262684 | Untitled - Paint | mspaint 819 x 614
+OLD window:262170 | Untitled - Notepad | notepad 768 x 519
+OLD window:66356 | Task Manager | Taskmgr 780 x 590
+OLD window:131390 | C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent | WindowsTerminal 1044 x 635
