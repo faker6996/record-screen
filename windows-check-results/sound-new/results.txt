@@ -1,0 +1,24 @@
+﻿
+sound devices: CABLE Output (VB-Audio Virtual Cable) <SWD\MMDEVAPI\{0.0.1.00000000}.{2143C222-D576-41B2-9118-79F344E2E5B3}> ; Speakers (VB-Audio Virtual Cable) <SWD\MMDEVAPI\{0.0.0.00000000}.{10A8BE76-37AD-4C8A-B1E7-B8FFB6B109E2}>
+config: True
+rec mic-first: asked 5.16s video 4.69s missing 0.47s bytes 1647416 finalized False
+rec mic-second: asked 5.16s video 4.97s missing 0.19s bytes 1676102 finalized False
+audio input saved as: {0.0.1.00000000}.{2143c222-d576-41b2-9118-79f344e2e5b3}
+rec system-first: asked 5.16s video 4.97s missing 0.19s bytes 1676054 finalized False
+rec system-second: asked 5.16s video 5.00s missing 0.16s bytes 1679436 finalized False
+audio input saved as: {0.0.1.00000000}.{2143c222-d576-41b2-9118-79f344e2e5b3}
+rec both-first: asked 5.16s video 0.00s missing 5.16s bytes 0 finalized False
+rec both-second: asked 5.16s video 0.00s missing 5.16s bytes 0 finalized False
+audio input saved as: {0.0.1.00000000}.{2143c222-d576-41b2-9118-79f344e2e5b3}
+rec none-first: asked 5.16s video 4.97s missing 0.19s bytes 1532280 finalized False
+rec none-second: asked 5.16s video 5.00s missing 0.16s bytes 1532006 finalized False
+audio input saved as: {0.0.1.00000000}.{2143c222-d576-41b2-9118-79f344e2e5b3}
+[1798512983] ERROR: recording startup failed after 156 ms | target_id=full-desktop | output=C:\Users\runneradmin\Videos\both\recording-1798512983.mp4 | error=recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798512984] ERROR: recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798512989] ERROR: recording startup failed after 145 ms | target_id=full-desktop | output=C:\Users\runneradmin\Videos\both\recording-1798512988.mp4 | error=recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798512989] ERROR: recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798513014] ERROR: recording startup failed after 140 ms | target_id=full-desktop | output=C:\Users\runneradmin\Videos\both\recording-1798513014.mp4 | error=recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798513014] ERROR: recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798513019] ERROR: recording startup failed after 139 ms | target_id=full-desktop | output=C:\Users\runneradmin\Videos\both\recording-1798513019.mp4 | error=recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798513019] ERROR: recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+rec old-id: asked 5.16s video 4.90s missing 0.26s bytes 1668501 finalized False
