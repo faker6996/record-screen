@@ -17,8 +17,6 @@ jobs:
         include:
           - name: setup46
             ref: b10e5d05be4b785986fb13dcf33297f65e73f37b
-          - name: setup
-            ref: windows-check
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,12 +41,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [full-46-a, full-46-b, full-46-c, full-46-d]
+        run: [copy-45-old-1, copy-45-old-2, copy-45-old-3, copy-45-old-4, copy-45-old-5, copy-46-1, copy-46-2, copy-46-3, copy-46-4, copy-46-5]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with:
-          name: ${{ contains(matrix.run, '46') && 'setup46' || 'setup' }}
+          name: setup46
           path: setup
       - name: Install a virtual sound card
         if: startsWith(matrix.run, 'sound') || startsWith(matrix.run, 'mix') || startsWith(matrix.run, 'blocked')
@@ -69,7 +67,7 @@ jobs:
             $setup = "$env:TEMP\old.exe"
             Invoke-WebRequest -UseBasicParsing https://github.com/faker6996/record-screen/releases/download/v0.1.45/Record.Screen_0.1.45_x64-setup.exe -OutFile $setup
           }
-          $script = if ("${{ matrix.run }}" -like "sound*") { "record-sound" } elseif ("${{ matrix.run }}" -like "start*") { "record-start" } elseif ("${{ matrix.run }}" -like "mix*") { "record-mix" } elseif ("${{ matrix.run }}" -like "blocked*") { "record-blocked" } elseif ("${{ matrix.run }}" -like "region*") { "record-region" } elseif ("${{ matrix.run }}" -like "full*") { "windows-check" } else { "record-stress" }
+          $script = if ("${{ matrix.run }}" -like "sound*") { "record-sound" } elseif ("${{ matrix.run }}" -like "copy*") { "copy-time" } elseif ("${{ matrix.run }}" -like "start*") { "record-start" } elseif ("${{ matrix.run }}" -like "mix*") { "record-mix" } elseif ("${{ matrix.run }}" -like "blocked*") { "record-blocked" } elseif ("${{ matrix.run }}" -like "region*") { "record-region" } elseif ("${{ matrix.run }}" -like "full*") { "windows-check" } else { "record-stress" }
           $repeat = if ("${{ matrix.run }}" -match "^region-(\d+)") { ([int]$Matches[1] - 100) / 25 } else { 6 }
           & "./scripts/$script.ps1" -Setup $setup -Out windows-check-results/${{ matrix.run }} -Repeat $repeat
       # The results go onto this branch because artifacts need a login to download.
