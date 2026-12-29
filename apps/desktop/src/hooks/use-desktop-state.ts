@@ -949,6 +949,17 @@ export function useDesktopState() {
     }
   }
 
+  async function openReleasePage() {
+    try {
+      await desktopClient.openReleasePage()
+      setActionError(null)
+    } catch (actionLoadError) {
+      startTransition(() => {
+        setActionError(errorMessage(actionLoadError, 'Unable to open the download page.'))
+      })
+    }
+  }
+
   async function openRecording(recordingPath: string) {
     try {
       await desktopClient.openRecording(recordingPath)
@@ -1028,6 +1039,7 @@ export function useDesktopState() {
     hideTargetPreview: desktopClient.hideTargetPreview,
     openPermissionSettings,
     openRecording,
+    openReleasePage,
     pauseResume,
     refreshPermissions,
     refreshRecentSessions,

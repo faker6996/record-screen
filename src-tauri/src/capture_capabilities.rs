@@ -6,6 +6,18 @@ pub struct CaptureCapabilities {
     pub system_audio_note: String,
 }
 
+/// Much cheaper than [`current_capture_capabilities`], which also looks for audio devices.
+pub fn supports_custom_region() -> bool {
+    #[cfg(target_os = "macos")]
+    return capture_macos::custom_region_support_summary().0;
+    #[cfg(target_os = "windows")]
+    return capture_windows::custom_region_support_summary().0;
+    #[cfg(target_os = "linux")]
+    return capture_linux::custom_region_support_summary().0;
+    #[allow(unreachable_code)]
+    false
+}
+
 pub fn current_capture_capabilities() -> CaptureCapabilities {
     #[cfg(target_os = "macos")]
     {

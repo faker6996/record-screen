@@ -1,10 +1,31 @@
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 
 export type ScreenshotSaveMode = 'quick' | 'dialog'
 
-/** What the web preview did with the exported image. Read by the Playwright specs. */
+/** Smaller regions cannot be recorded. The backend checks the same limit. */
+export const MIN_RECORDING_SIDE = 64
+
+/** A part of the frozen frame, in its pixels. */
+export interface FrameRegion {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** The sound a recording started from the overlay will have. */
+export interface RecordingChoices {
+  micEnabled: boolean
+  systemAudioEnabled: boolean
+  supportsSystemAudio: boolean
+}
+
+/** What the web preview did with the selection. Read by the Playwright specs. */
 export interface ScreenshotMockResult {
-  action: 'copy' | 'save' | 'cancel'
+  action: 'copy' | 'save' | 'cancel' | 'record'
+  region?: FrameRegion
+  choices?: RecordingChoices | null
   saveMode?: ScreenshotSaveMode
   png?: Blob
 }
@@ -14,11 +35,21 @@ declare global {
     __RECORD_SCREEN_SCREENSHOT_RESULT__?: ScreenshotMockResult
     /** Set to true in a spec to simulate dismissing the save dialog. */
     __RECORD_SCREEN_SCREENSHOT_DISMISS_SAVE__?: boolean
+    /** Null in a spec simulates a session in which a region cannot be recorded. */
+    __RECORD_SCREEN_SCREENSHOT_RECORDING__?: RecordingChoices | null
   }
 }
 
 function isTauriRuntime() {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+const RECORD_REQUESTED_EVENT = 'screenshot://record-requested'
+
+let mockChoices: RecordingChoices | null = {
+  micEnabled: true,
+  systemAudioEnabled: false,
+  supportsSystemAudio: true,
 }
 
 /** A deterministic 1280×720 frame: 40px checkerboard cells with position-dependent colors. */
@@ -98,6 +129,63 @@ export const screenshotClient = {
       new Uint8Array(await png.arrayBuffer()),
       { headers: { 'x-save-mode': saveMode } },
     )
+  },
+
+  /** Null when a region cannot be recorded now, for example during a recording. */
+  async getRecordingChoices(): Promise<RecordingChoices | null> {
+    if (!isTauriRuntime()) {
+      const preset = window.__RECORD_SCREEN_SCREENSHOT_RECORDING__
+      if (preset !== undefined) {
+        mockChoices = preset
+      }
+      return mockChoices
+    }
+    return invoke<RecordingChoices | null>('get_screenshot_recording_choices')
+  },
+
+  /** Both sound settings are the ones of the launcher and stay changed. Returns the new value. */
+  async toggleMicrophone(): Promise<boolean> {
+    if (!isTauriRuntime()) {
+      const micEnabled = !mockChoices?.micEnabled
+      mockChoices = mockChoices && { ...mockChoices, micEnabled }
+      return micEnabled
+    }
+    return (await invoke<{ micEnabled: boolean }>('toggle_microphone')).micEnabled
+  },
+
+  async setSystemAudio(systemAudioEnabled: boolean): Promise<boolean> {
+    if (!isTauriRuntime()) {
+      mockChoices = mockChoices && { ...mockChoices, systemAudioEnabled }
+      return systemAudioEnabled
+    }
+    const settings = await invoke<{ systemAudioEnabled: boolean }>(
+      'update_system_audio_enabled',
+      { systemAudioEnabled },
+    )
+    return settings.systemAudioEnabled
+  },
+
+  /** Closes the session and records the region live. */
+  async record(region: FrameRegion): Promise<void> {
+    if (!isTauriRuntime()) {
+      window.__RECORD_SCREEN_SCREENSHOT_RESULT__ = {
+        action: 'record',
+        region,
+        choices: mockChoices,
+      }
+      return
+    }
+    await invoke('record_screenshot_region', { region })
+  },
+
+  /** The recording shortcut was pressed while the overlay is open. */
+  async onRecordRequested(listener: () => void): Promise<() => void> {
+    if (!isTauriRuntime()) {
+      const handler = () => listener() // Each subscription needs its own function to remove.
+      window.addEventListener(RECORD_REQUESTED_EVENT, handler)
+      return () => window.removeEventListener(RECORD_REQUESTED_EVENT, handler)
+    }
+    return listen(RECORD_REQUESTED_EVENT, () => listener())
   },
 
   async cancel(): Promise<void> {

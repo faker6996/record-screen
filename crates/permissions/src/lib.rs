@@ -641,10 +641,11 @@ mod linux {
 
 #[cfg(target_os = "windows")]
 mod windows {
-    use std::process::Command;
-
     use capture::{AudioBackendAvailability, AudioInputKind, CaptureBackendAvailability};
-    use capture_windows::{list_audio_inputs, selected_audio_backend, selected_backend};
+    use capture_windows::{
+        hidden_command, list_audio_inputs, native_audio_backend, selected_audio_backend,
+        selected_backend,
+    };
 
     use crate::{PermissionCheck, PermissionError, PermissionStatus};
 
@@ -708,7 +709,16 @@ mod windows {
             AudioBackendAvailability::Available
         );
 
-        if has_microphone && audio_backend_available {
+        if has_microphone && native_audio_backend::microphone_is_blocked() {
+            PermissionCheck {
+                name: MICROPHONE.to_string(),
+                status: PermissionStatus::Pending,
+                guidance: format!(
+                    "{} Turn on microphone access and \"Let desktop apps access your microphone\" in the Windows settings.",
+                    native_audio_backend::MICROPHONE_BLOCKED_MESSAGE
+                ),
+            }
+        } else if has_microphone && audio_backend_available {
             PermissionCheck {
                 name: MICROPHONE.to_string(),
                 status: PermissionStatus::Granted,
@@ -736,7 +746,7 @@ mod windows {
     }
 
     fn open_uri(uri: &str) -> Result<(), PermissionError> {
-        let status = Command::new("cmd")
+        let status = hidden_command("cmd")
             .args(["/C", "start", "", uri])
             .status()
             .map_err(|error| PermissionError::OpenSettingsFailed(error.to_string()))?;

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import {
+  ArrowUpCircle,
   Clock3,
   Keyboard,
   Settings,
@@ -27,6 +28,7 @@ import { WelcomeDialog } from '../features/welcome/components/WelcomeDialog'
 import { desktopClient } from '../services/desktop-client'
 import { useDesktopState } from '../hooks/use-desktop-state'
 import { useHudState } from '../hooks/use-hud-state'
+import { useUpdateCheck } from '../hooks/use-update-check'
 import type { PrintKeyStatus, ShortcutAction } from '../types/desktop'
 
 type LauncherTab =
@@ -195,6 +197,7 @@ function LauncherApp() {
     isLoading,
     openPermissionSettings,
     openRecording,
+    openReleasePage,
     pauseResume,
     pickOutputDirectory,
     pickScreenshotDirectory,
@@ -223,6 +226,7 @@ function LauncherApp() {
     updateShowHudDuringRecording,
     updateSystemAudioEnabled,
   } = useDesktopState()
+  const updateCheck = useUpdateCheck(snapshot?.appVersion, snapshot?.platform)
   const [welcomePrintKey, setWelcomePrintKey] = useState<PrintKeyStatus | null>(null)
   const [isWelcomeClosed, setIsWelcomeClosed] = useState(false)
   const needsWelcome = snapshot?.settings.welcomeCompleted === false && !isWelcomeClosed
@@ -355,6 +359,7 @@ function LauncherApp() {
             captureTargets={currentSnapshot.captureTargets}
             diagnostics={currentSnapshot.diagnostics}
             modeSwitch={modeSwitch}
+            onOpenMicrophoneSettings={() => openPermissionSettings('Microphone')}
             onOpenRegionSelector={showRegionSelector}
             onPauseResume={pauseResume}
             onPickOutputDirectory={pickOutputDirectory}
@@ -388,11 +393,13 @@ function LauncherApp() {
           <SettingsPanel
             about={`${currentSnapshot.appName} ${currentSnapshot.appVersion}, ${currentSnapshot.appLicense} license, by ${currentSnapshot.appAuthor}`}
             diagnostics={currentSnapshot.diagnostics}
+            checksForUpdates={updateCheck.isEnabled}
             hasSystemAudioSource={currentSnapshot.audioInputs.some((input) => input.kind === 'system')}
             onOpenRegionSelector={showRegionSelector}
             onPickOutputDirectory={pickOutputDirectory}
             onPickScreenshotDirectory={pickScreenshotDirectory}
             onPreviewHud={showHud}
+            onUpdateCheckForUpdates={updateCheck.updateEnabled}
             onUpdateThemeMode={setThemeMode}
             onUpdateLaunchOnLogin={updateLaunchOnLogin}
             onUpdateOutputDirectory={updateOutputDirectory}
@@ -470,7 +477,20 @@ function LauncherApp() {
             ))}
           </nav>
 
-          <p className="launcher-sidebar__version">v{currentSnapshot.appVersion}</p>
+          <div className="launcher-sidebar__footer">
+            {updateCheck.newVersion ? (
+              <button
+                className="launcher-sidebar__update"
+                onClick={() => void openReleasePage()}
+                title="Opens the download page in your browser"
+                type="button"
+              >
+                <ArrowUpCircle aria-hidden="true" size={17} strokeWidth={1.8} />
+                Get version {updateCheck.newVersion}
+              </button>
+            ) : null}
+            <p className="launcher-sidebar__version">v{currentSnapshot.appVersion}</p>
+          </div>
         </aside>
 
         <div className="launcher-stage">

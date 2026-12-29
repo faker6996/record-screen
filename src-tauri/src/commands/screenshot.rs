@@ -3,7 +3,7 @@ use tauri::{
     ipc::{InvokeBody, Request, Response},
 };
 
-use crate::screenshot::{self, SaveMode, Trigger};
+use crate::screenshot::{self, FrameRegion, RecordingChoices, SaveMode, Trigger};
 
 const SAVE_MODE_HEADER: &str = "x-save-mode";
 
@@ -69,6 +69,23 @@ pub async fn save_screenshot(
     };
     let png = png_body(&request)?;
     run_blocking(move || screenshot::save(&app, window.label(), &png, mode)).await
+}
+
+/// `None` when a region cannot be recorded now, for example during a recording.
+#[tauri::command]
+pub async fn get_screenshot_recording_choices(
+    app: AppHandle,
+) -> Result<Option<RecordingChoices>, String> {
+    run_blocking(move || screenshot::recording_choices(&app)).await
+}
+
+#[tauri::command]
+pub async fn record_screenshot_region(
+    app: AppHandle,
+    window: WebviewWindow,
+    region: FrameRegion,
+) -> Result<(), String> {
+    run_blocking(move || screenshot::record(&app, window.label(), region)).await
 }
 
 #[tauri::command]

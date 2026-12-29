@@ -268,24 +268,42 @@
 }
 
 .screenshot-toolbar__btn--active {
-  background: var(--color-accent-soft);
-  border-color: color-mix(in srgb, var(--color-accent) 44%, transparent);
+  background: var(--color-control-bg-active);
+  border-color: var(--color-control-border-strong);
   color: var(--color-text-primary);
 }
 
 .screenshot-toolbar__btn--primary {
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
+  background: var(--color-emphasis);
+  color: var(--color-on-emphasis);
 }
 
 .screenshot-toolbar__btn--primary:hover:not(:disabled) {
-  background: var(--color-accent-strong);
+  background: color-mix(in srgb, var(--color-emphasis) 88%, var(--color-bg-base));
+  color: var(--color-on-emphasis);
+}
+
+.screenshot-toolbar__btn--record {
+  gap: 7px;
+  width: auto;
+  margin-left: 2px;
+  padding: 0 12px;
+  background: var(--color-record);
+  color: var(--color-text-on-accent);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.screenshot-toolbar__btn--record:hover:not(:disabled) {
+  background: var(--color-record-hover);
   color: var(--color-text-on-accent);
 }
 
-.screenshot-toolbar__btn--danger:hover:not(:disabled) {
-  background: var(--color-accent-soft);
-  color: var(--color-danger);
+.screenshot-toolbar__record-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .screenshot-toolbar__swatch {

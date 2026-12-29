@@ -71,6 +71,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Run the Rust tests that only exist on Windows
+        run: cargo test -p capture-windows --lib --locked
+
       - name: Download Windows artifact
         uses: actions/download-artifact@v6
         with:

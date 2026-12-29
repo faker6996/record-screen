@@ -127,6 +127,36 @@
   background: var(--color-accent);
 }
 
+.launcher-sidebar__footer {
+  display: grid;
+  gap: 10px;
+}
+
+.launcher-sidebar__update {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-main);
+  font-size: 0.85rem;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.launcher-sidebar__update:hover {
+  background: var(--color-surface-soft);
+}
+
+.launcher-sidebar__update svg {
+  flex: 0 0 auto;
+}
+
 .launcher-sidebar__version {
   margin: 0;
   padding: 0 10px;

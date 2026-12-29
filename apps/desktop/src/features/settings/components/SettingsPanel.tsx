@@ -9,6 +9,7 @@ type ThemeMode = 'dark' | 'light'
 
 interface SettingsPanelProps {
   about: string
+  checksForUpdates: boolean
   diagnostics: RuntimeDiagnostics
   hasSystemAudioSource: boolean
   onOpenRegionSelector: () => Promise<void>
@@ -16,6 +17,7 @@ interface SettingsPanelProps {
   settings: AppSettings
   onPickOutputDirectory: () => Promise<void>
   onPreviewHud: () => Promise<void>
+  onUpdateCheckForUpdates: (enabled: boolean) => void
   onUpdateThemeMode: (themeMode: ThemeMode) => void
   onPickScreenshotDirectory: () => Promise<void>
   onUpdateCustomRegion: (
@@ -38,6 +40,7 @@ function qualityPresetLabel(preset: string) {
 
 export function SettingsPanel({
   about,
+  checksForUpdates,
   diagnostics,
   hasSystemAudioSource,
   onOpenRegionSelector,
@@ -46,6 +49,7 @@ export function SettingsPanel({
   onPickOutputDirectory,
   onPickScreenshotDirectory,
   onPreviewHud,
+  onUpdateCheckForUpdates,
   onUpdateThemeMode,
   onUpdateCustomRegion,
   onUpdateLaunchOnLogin,
@@ -153,6 +157,22 @@ export function SettingsPanel({
                 id="settings-launch-on-login"
                 label="Launch on login"
                 onChange={(enabled) => void onUpdateLaunchOnLogin(enabled)}
+              />
+            </div>
+          </div>
+          <div className="row">
+            <label className="row__copy row__copy--wide" htmlFor="settings-check-for-updates">
+              <strong>Check for updates</strong>
+              <span className="row__note">
+                Asks GitHub at most once a day, when this window opens. Nothing is installed.
+              </span>
+            </label>
+            <div className="row__control row__control--end">
+              <Switch
+                checked={checksForUpdates}
+                id="settings-check-for-updates"
+                label="Check for updates"
+                onChange={onUpdateCheckForUpdates}
               />
             </div>
           </div>

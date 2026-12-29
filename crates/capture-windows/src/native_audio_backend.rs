@@ -15,7 +15,8 @@ use std::{
 #[cfg(target_os = "windows")]
 use windows::{
     Win32::{
-        Foundation::RPC_E_CHANGED_MODE,
+        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
+        Foundation::{E_ACCESSDENIED, RPC_E_CHANGED_MODE},
         Media::Audio::{
             AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
             DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IMMDevice,
@@ -23,11 +24,14 @@ use windows::{
         },
         System::Com::{
             CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-            CoUninitialize,
+            CoUninitialize, STGM_READ,
         },
     },
     core::{HSTRING, PWSTR},
 };
+
+/// The launcher recognizes this text and offers a way out, see `microphone-access.ts`.
+pub const MICROPHONE_BLOCKED_MESSAGE: &str = "Windows is blocking the microphone for desktop apps.";
 
 pub struct WasapiWindowsAudioBackend;
 
@@ -37,9 +41,11 @@ const WASAPI_STOP_TIMEOUT_MS: u64 = 1_500;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowsAudioEndpointReport {
-    pub default_input_name: Option<String>,
     pub capture_endpoints: Vec<WindowsAudioEndpoint>,
     pub render_endpoints: Vec<WindowsAudioEndpoint>,
+    /// What Windows itself uses. The app follows it unless the user picks something else.
+    pub default_capture_id: Option<String>,
+    pub default_render_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -282,9 +288,7 @@ pub fn start_default_loopback_worker() -> Result<(), String> {
 }
 
 pub fn runtime_plan() -> Option<WindowsAudioRuntimePlan> {
-    endpoint_report()
-        .map(|report| build_runtime_plan(&report))
-        .or_else(default_runtime_plan_from_wasapi)
+    endpoint_report().map(|report| build_runtime_plan(&report))
 }
 
 pub fn selectable_audio_inputs() -> Vec<AudioInputOption> {
@@ -313,31 +317,6 @@ pub fn selectable_audio_inputs() -> Vec<AudioInputOption> {
 pub fn route_plan() -> Option<WindowsAudioRoutePlan> {
     let plan = runtime_plan()?;
     Some(build_route_plan(&plan))
-}
-
-#[cfg(target_os = "windows")]
-fn default_runtime_plan_from_wasapi() -> Option<WindowsAudioRuntimePlan> {
-    let preferred_capture_endpoint = default_endpoint_from_wasapi(eCapture, "Default microphone");
-    let preferred_render_endpoint = default_endpoint_from_wasapi(eRender, "Default speakers");
-
-    if preferred_capture_endpoint.is_none() && preferred_render_endpoint.is_none() {
-        return None;
-    }
-
-    Some(WindowsAudioRuntimePlan {
-        default_input_name: preferred_capture_endpoint
-            .as_ref()
-            .map(|endpoint| endpoint.label.clone()),
-        capture_endpoint_count: usize::from(preferred_capture_endpoint.is_some()),
-        render_endpoint_count: usize::from(preferred_render_endpoint.is_some()),
-        preferred_capture_endpoint,
-        preferred_render_endpoint,
-    })
-}
-
-#[cfg(not(target_os = "windows"))]
-fn default_runtime_plan_from_wasapi() -> Option<WindowsAudioRuntimePlan> {
-    None
 }
 
 pub fn runtime_intent(
@@ -412,14 +391,60 @@ pub fn start_plan(
     }
 }
 
+/// The active microphones and speakers, or `None` when there are none or Windows cannot tell.
+/// Runs before each recording, so it has to be quick: PowerShell took most of a second here.
 pub fn endpoint_report() -> Option<WindowsAudioEndpointReport> {
-    let output = crate::powershell(endpoint_probe_script()).output().ok()?;
+    let _com_scope = ComScope::init().ok()?;
+    // SAFETY: COM is running on this thread until `_com_scope` goes, which is after `enumerator`.
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()?;
 
-    if !output.status.success() {
-        return None;
-    }
+    let report = WindowsAudioEndpointReport {
+        capture_endpoints: active_endpoints(&enumerator, eCapture),
+        render_endpoints: active_endpoints(&enumerator, eRender),
+        default_capture_id: default_endpoint_id(&enumerator, eCapture),
+        default_render_id: default_endpoint_id(&enumerator, eRender),
+    };
+    (!report.capture_endpoints.is_empty() || !report.render_endpoints.is_empty()).then_some(report)
+}
 
-    parse_endpoint_report(&String::from_utf8_lossy(&output.stdout))
+fn active_endpoints(
+    enumerator: &IMMDeviceEnumerator,
+    dataflow: EDataFlow,
+) -> Vec<WindowsAudioEndpoint> {
+    // SAFETY: plain COM calls on a live enumerator.
+    let Ok(devices) = (unsafe { enumerator.EnumAudioEndpoints(dataflow, DEVICE_STATE_ACTIVE) })
+    else {
+        return Vec::new();
+    };
+    let count = unsafe { devices.GetCount() }.unwrap_or(0);
+    (0..count)
+        .filter_map(|index| {
+            let device = unsafe { devices.Item(index) }.ok()?;
+            let instance_id = device_id_string(&device).ok()?;
+            let label = device_label(&device).unwrap_or_else(|| instance_id.clone());
+            Some(WindowsAudioEndpoint { instance_id, label })
+        })
+        .collect()
+}
+
+fn default_endpoint_id(enumerator: &IMMDeviceEnumerator, dataflow: EDataFlow) -> Option<String> {
+    // SAFETY: a plain COM call on a live enumerator. It fails when there is no device.
+    let device = unsafe { enumerator.GetDefaultAudioEndpoint(dataflow, eConsole) }.ok()?;
+    device_id_string(&device).ok()
+}
+
+/// The name shown in the Windows sound settings, such as `Microphone (USB Audio)`.
+fn device_label(device: &IMMDevice) -> Option<String> {
+    // SAFETY: plain COM calls on a live device.
+    let name = unsafe {
+        device
+            .OpenPropertyStore(STGM_READ)
+            .ok()?
+            .GetValue(&PKEY_Device_FriendlyName)
+            .ok()?
+    };
+    Some(name.to_string()).filter(|name| !name.is_empty())
 }
 
 #[cfg(target_os = "windows")]
@@ -924,25 +949,30 @@ fn build_wasapi_client_objects(
     endpoint_role: String,
     endpoint_id_override: Option<String>,
 ) -> Result<WasapiClientObjects, String> {
+    // The privacy switch only covers microphones, not the sound that is playing.
+    let describe = |error: windows::core::Error| {
+        if !loopback && error.code() == E_ACCESSDENIED {
+            MICROPHONE_BLOCKED_MESSAGE.to_string()
+        } else {
+            error.message().to_string()
+        }
+    };
     let com_scope = ComScope::init()?;
     let enumerator: IMMDeviceEnumerator =
-        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-            .map_err(|error| error.message().to_string())?;
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(describe)?;
     let device = if let Some(endpoint_id) = endpoint_id_override {
         match unsafe { enumerator.GetDevice(&HSTRING::from(endpoint_id)) } {
             Ok(device) => device,
             Err(_) => unsafe { enumerator.GetDefaultAudioEndpoint(dataflow, eConsole) }
-                .map_err(|error| error.message().to_string())?,
+                .map_err(describe)?,
         }
     } else {
-        unsafe { enumerator.GetDefaultAudioEndpoint(dataflow, eConsole) }
-            .map_err(|error| error.message().to_string())?
+        unsafe { enumerator.GetDefaultAudioEndpoint(dataflow, eConsole) }.map_err(describe)?
     };
     let endpoint_id = device_id_string(&device)?;
-    let audio_client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
-        .map_err(|error| error.message().to_string())?;
-    let mix_format =
-        unsafe { audio_client.GetMixFormat() }.map_err(|error| error.message().to_string())?;
+    let audio_client: IAudioClient =
+        unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(describe)?;
+    let mix_format = unsafe { audio_client.GetMixFormat() }.map_err(describe)?;
     let mix = unsafe { *mix_format };
     let source_sample_format = detect_sample_format(mix.wBitsPerSample);
     let source_bits_per_sample = mix.wBitsPerSample.max(8);
@@ -956,7 +986,7 @@ fn build_wasapi_client_objects(
                 Some(&mut default_device_period_100ns),
                 Some(&mut minimum_device_period_100ns),
             )
-            .map_err(|error| error.message().to_string())?;
+            .map_err(describe)?;
     }
     let _ = minimum_device_period_100ns;
     let stream_flags = if loopback {
@@ -974,12 +1004,11 @@ fn build_wasapi_client_objects(
                 mix_format,
                 None,
             )
-            .map_err(|error| error.message().to_string())?;
+            .map_err(describe)?;
     }
-    let buffer_frames =
-        unsafe { audio_client.GetBufferSize() }.map_err(|error| error.message().to_string())?;
+    let buffer_frames = unsafe { audio_client.GetBufferSize() }.map_err(describe)?;
     let capture_client: IAudioCaptureClient =
-        unsafe { audio_client.GetService() }.map_err(|error| error.message().to_string())?;
+        unsafe { audio_client.GetService() }.map_err(describe)?;
     unsafe {
         CoTaskMemFree(Some(mix_format.cast()));
     }
@@ -1001,24 +1030,6 @@ fn build_wasapi_client_objects(
             buffer_frames,
             default_device_period_100ns,
         },
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn default_endpoint_from_wasapi(
-    dataflow: EDataFlow,
-    fallback_label: &str,
-) -> Option<WindowsAudioEndpoint> {
-    let com_scope = ComScope::init().ok()?;
-    let enumerator: IMMDeviceEnumerator =
-        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()?;
-    let device = unsafe { enumerator.GetDefaultAudioEndpoint(dataflow, eConsole) }.ok()?;
-    let endpoint_id = device_id_string(&device).ok()?;
-    drop(com_scope);
-
-    Some(WindowsAudioEndpoint {
-        instance_id: endpoint_id,
-        label: fallback_label.to_string(),
     })
 }
 
@@ -1052,86 +1063,13 @@ fn device_id_string(device: &IMMDevice) -> Result<String, String> {
     result
 }
 
-fn endpoint_probe_script() -> &'static str {
-    r#"$mapper = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Multimedia\Sound Mapper' -Name 'Record' -ErrorAction SilentlyContinue;
-if ($mapper -and $mapper.Record) {
-  Write-Output ('DEFAULT::' + $mapper.Record)
-}
-
-$endpoints = Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue
-foreach ($endpoint in $endpoints) {
-  $name = $endpoint.FriendlyName
-  if (-not $name) { continue }
-  $id = $endpoint.InstanceId
-  if (-not $id) { continue }
-
-  if ($name -match 'Microphone|Mic|Headset|Line In|Input') {
-    Write-Output ('CAPTURE' + \"`t\" + $id + \"`t\" + $name)
-  } else {
-    Write-Output ('RENDER' + \"`t\" + $id + \"`t\" + $name)
-  }
-}"#
-}
-
-fn parse_endpoint_report(stdout: &str) -> Option<WindowsAudioEndpointReport> {
-    let mut report = WindowsAudioEndpointReport {
-        default_input_name: None,
-        capture_endpoints: Vec::new(),
-        render_endpoints: Vec::new(),
-    };
-
-    for line in stdout
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-    {
-        if let Some(value) = line.strip_prefix("DEFAULT::") {
-            report.default_input_name = Some(value.trim().to_string());
-            continue;
-        }
-
-        if let Some(endpoint) = parse_endpoint_row(line, "CAPTURE") {
-            report.capture_endpoints.push(endpoint);
-            continue;
-        }
-
-        if let Some(endpoint) = parse_endpoint_row(line, "RENDER") {
-            report.render_endpoints.push(endpoint);
-        }
-    }
-
-    if report.default_input_name.is_none()
-        && report.capture_endpoints.is_empty()
-        && report.render_endpoints.is_empty()
-    {
-        None
-    } else {
-        Some(report)
-    }
-}
-
-fn parse_endpoint_row(line: &str, kind: &str) -> Option<WindowsAudioEndpoint> {
-    let mut columns = line.splitn(3, '\t');
-    let row_kind = columns.next()?;
-    if row_kind != kind {
-        return None;
-    }
-
-    let instance_id = columns.next()?.trim();
-    let label = columns.next()?.trim();
-    if instance_id.is_empty() || label.is_empty() {
-        return None;
-    }
-
-    Some(WindowsAudioEndpoint {
-        instance_id: instance_id.to_string(),
-        label: label.to_string(),
-    })
-}
-
 fn build_runtime_plan(report: &WindowsAudioEndpointReport) -> WindowsAudioRuntimePlan {
     WindowsAudioRuntimePlan {
-        default_input_name: report.default_input_name.clone(),
+        default_input_name: report
+            .capture_endpoints
+            .iter()
+            .find(|endpoint| Some(&endpoint.instance_id) == report.default_capture_id.as_ref())
+            .map(|endpoint| endpoint.label.clone()),
         preferred_capture_endpoint: select_capture_endpoint(report).cloned(),
         preferred_render_endpoint: select_render_endpoint(report).cloned(),
         capture_endpoint_count: report.capture_endpoints.len(),
@@ -1220,32 +1158,36 @@ fn build_runtime_intent(
     }
 }
 
-fn select_capture_endpoint<'a>(
-    report: &'a WindowsAudioEndpointReport,
-) -> Option<&'a WindowsAudioEndpoint> {
-    if let Some(default_name) = report.default_input_name.as_ref() {
-        if let Some(endpoint) = report
-            .capture_endpoints
-            .iter()
-            .find(|endpoint| endpoint.label.eq_ignore_ascii_case(default_name))
-        {
-            return Some(endpoint);
-        }
-    }
-
-    report
-        .capture_endpoints
-        .iter()
-        .max_by_key(|endpoint| capture_endpoint_score(&endpoint.label))
+fn select_capture_endpoint(report: &WindowsAudioEndpointReport) -> Option<&WindowsAudioEndpoint> {
+    select_endpoint(
+        &report.capture_endpoints,
+        report.default_capture_id.as_deref(),
+        capture_endpoint_score,
+    )
 }
 
-fn select_render_endpoint<'a>(
-    report: &'a WindowsAudioEndpointReport,
+fn select_render_endpoint(report: &WindowsAudioEndpointReport) -> Option<&WindowsAudioEndpoint> {
+    select_endpoint(
+        &report.render_endpoints,
+        report.default_render_id.as_deref(),
+        render_endpoint_score,
+    )
+}
+
+/// The Windows default, or the best guess by name when Windows has none.
+fn select_endpoint<'a>(
+    endpoints: &'a [WindowsAudioEndpoint],
+    default_id: Option<&str>,
+    score: fn(&str) -> i32,
 ) -> Option<&'a WindowsAudioEndpoint> {
-    report
-        .render_endpoints
+    endpoints
         .iter()
-        .max_by_key(|endpoint| render_endpoint_score(&endpoint.label))
+        .find(|endpoint| Some(endpoint.instance_id.as_str()) == default_id)
+        .or_else(|| {
+            endpoints
+                .iter()
+                .max_by_key(|endpoint| score(&endpoint.label))
+        })
 }
 
 fn capture_endpoint_score(endpoint: &str) -> i32 {
@@ -1291,110 +1233,96 @@ fn render_endpoint_score(endpoint: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_route_plan, build_runtime_intent, build_runtime_plan, parse_endpoint_report,
-        select_capture_endpoint, select_render_endpoint,
+        WindowsAudioEndpoint, WindowsAudioEndpointReport, build_route_plan, build_runtime_intent,
+        build_runtime_plan, select_capture_endpoint, select_render_endpoint,
     };
     use capture::{AudioInputKind, AudioInputOption, DEFAULT_AUDIO_INPUT_ID};
 
-    #[test]
-    fn parses_windows_audio_endpoint_report() {
-        let stdout = r#"
-DEFAULT::USB Microphone
-CAPTURE	USB\\VID_1234&PID_5678	Microphone Array
-CAPTURE	LINEIN-DEVICE	Line In
-RENDER	REALTEK-SPK	Speakers (Realtek Audio)
-RENDER	USB-DAC	Headphones (USB DAC)
-"#;
+    fn endpoint(instance_id: &str, label: &str) -> WindowsAudioEndpoint {
+        WindowsAudioEndpoint {
+            instance_id: instance_id.to_string(),
+            label: label.to_string(),
+        }
+    }
 
-        let report = parse_endpoint_report(stdout).expect("report should parse");
-        assert_eq!(report.default_input_name.as_deref(), Some("USB Microphone"));
-        assert_eq!(report.capture_endpoints.len(), 2);
-        assert_eq!(report.render_endpoints.len(), 2);
+    /// A PC with more than one device each, where the defaults are not the best guesses by name.
+    fn report() -> WindowsAudioEndpointReport {
+        WindowsAudioEndpointReport {
+            capture_endpoints: vec![
+                endpoint("mic-array", "Microphone Array"),
+                endpoint("line-in", "Line In"),
+            ],
+            render_endpoints: vec![
+                endpoint("speakers", "Speakers (Realtek Audio)"),
+                endpoint("usb-dac", "Headphones (USB DAC)"),
+            ],
+            default_capture_id: Some("line-in".to_string()),
+            default_render_id: Some("usb-dac".to_string()),
+        }
+    }
+
+    #[test]
+    fn follows_the_windows_defaults() {
+        let report = report();
         assert_eq!(
-            report.capture_endpoints[0].instance_id,
-            "USB\\\\VID_1234&PID_5678"
+            select_capture_endpoint(&report),
+            Some(&endpoint("line-in", "Line In"))
         );
-        assert_eq!(report.capture_endpoints[0].label, "Microphone Array");
+        assert_eq!(
+            select_render_endpoint(&report),
+            Some(&endpoint("usb-dac", "Headphones (USB DAC)"))
+        );
     }
 
     #[test]
-    fn ignores_empty_endpoint_report() {
-        assert!(parse_endpoint_report("").is_none());
-        assert!(parse_endpoint_report("noise").is_none());
-    }
-
-    #[test]
-    fn prefers_default_capture_endpoint_when_present() {
-        let stdout = r#"
-DEFAULT::USB Microphone
-CAPTURE	LINEIN-DEVICE	Line In
-CAPTURE	USBMIC-DEVICE	USB Microphone
-RENDER	REALTEK-SPK	Speakers (Realtek Audio)
-"#;
-
-        let report = parse_endpoint_report(stdout).expect("report should parse");
+    fn guesses_by_name_without_a_default() {
+        let report = WindowsAudioEndpointReport {
+            default_capture_id: None,
+            default_render_id: Some("unplugged".to_string()),
+            render_endpoints: vec![
+                endpoint("speakers", "Speakers (Realtek Audio)"),
+                endpoint("monitor", "DELL (HDMI Audio)"),
+            ],
+            ..report()
+        };
         assert_eq!(
             select_capture_endpoint(&report).map(|endpoint| endpoint.label.as_str()),
-            Some("USB Microphone")
+            Some("Microphone Array")
         );
-    }
-
-    #[test]
-    fn prefers_speakers_for_render_loopback_candidate() {
-        let stdout = r#"
-RENDER	USB-DAC	Headphones (USB DAC)
-RENDER	REALTEK-SPK	Speakers (Realtek Audio)
-"#;
-
-        let report = parse_endpoint_report(stdout).expect("report should parse");
         assert_eq!(
             select_render_endpoint(&report).map(|endpoint| endpoint.label.as_str()),
             Some("Speakers (Realtek Audio)")
         );
+        assert_eq!(build_runtime_plan(&report).default_input_name, None);
     }
 
     #[test]
     fn builds_runtime_plan_from_endpoint_report() {
-        let stdout = r#"
-DEFAULT::USB Microphone
-CAPTURE	USBMIC-DEVICE	USB Microphone
-RENDER	REALTEK-SPK	Speakers (Realtek Audio)
-"#;
-
-        let report = parse_endpoint_report(stdout).expect("report should parse");
+        let report = report();
         let plan = build_runtime_plan(&report);
-        assert_eq!(plan.default_input_name.as_deref(), Some("USB Microphone"));
-        assert_eq!(plan.capture_endpoint_count, 1);
-        assert_eq!(plan.render_endpoint_count, 1);
+        assert_eq!(plan.default_input_name.as_deref(), Some("Line In"));
+        assert_eq!(plan.capture_endpoint_count, 2);
+        assert_eq!(plan.render_endpoint_count, 2);
         assert_eq!(
             plan.preferred_capture_endpoint
                 .as_ref()
                 .map(|endpoint| endpoint.label.as_str()),
-            Some("USB Microphone")
+            Some("Line In")
         );
         assert_eq!(
             plan.preferred_render_endpoint
                 .as_ref()
                 .map(|endpoint| endpoint.label.as_str()),
-            Some("Speakers (Realtek Audio)")
+            Some("Headphones (USB DAC)")
         );
     }
 
     #[test]
     fn builds_route_plan_from_runtime_plan() {
-        let stdout = r#"
-DEFAULT::USB Microphone
-CAPTURE	USBMIC-DEVICE	USB Microphone
-RENDER	REALTEK-SPK	Speakers (Realtek Audio)
-"#;
-
-        let report = parse_endpoint_report(stdout).expect("report should parse");
+        let report = report();
         let runtime_plan = build_runtime_plan(&report);
         let route_plan = build_route_plan(&runtime_plan);
-        assert_eq!(
-            route_plan.default_input_label.as_deref(),
-            Some("USB Microphone")
-        );
+        assert_eq!(route_plan.default_input_label.as_deref(), Some("Line In"));
         assert!(
             route_plan
                 .default_input_note
@@ -1402,28 +1330,22 @@ RENDER	REALTEK-SPK	Speakers (Realtek Audio)
         );
         assert_eq!(
             route_plan.preferred_loopback_label.as_deref(),
-            Some("Speakers (Realtek Audio)")
+            Some("Headphones (USB DAC)")
         );
         assert!(route_plan.has_loopback_candidate);
     }
 
     #[test]
     fn builds_runtime_intent_from_route_plan() {
-        let stdout = r#"
-DEFAULT::USB Microphone
-CAPTURE	USBMIC-DEVICE	USB Microphone
-RENDER	REALTEK-SPK	Speakers (Realtek Audio)
-"#;
-
-        let report = parse_endpoint_report(stdout).expect("report should parse");
+        let report = report();
         let runtime_plan = build_runtime_plan(&report);
         let route_plan = build_route_plan(&runtime_plan);
         let intent = build_runtime_intent(&route_plan, true, true);
 
-        assert_eq!(intent.microphone_label.as_deref(), Some("USB Microphone"));
+        assert_eq!(intent.microphone_label.as_deref(), Some("Line In"));
         assert_eq!(
             intent.loopback_label.as_deref(),
-            Some("Speakers (Realtek Audio)")
+            Some("Headphones (USB DAC)")
         );
         assert!(intent.summary.contains("microphone route"));
         assert!(intent.summary.contains("loopback route"));
@@ -1431,13 +1353,8 @@ RENDER	REALTEK-SPK	Speakers (Realtek Audio)
 
     #[test]
     fn builds_start_plan_from_discovered_inputs() {
-        let stdout = r#"
-DEFAULT::USB Microphone
-CAPTURE	USBMIC-DEVICE	USB Microphone
-RENDER	REALTEK-SPK	Speakers (Realtek Audio)
-"#;
-
-        let report = parse_endpoint_report(stdout).expect("report should parse");
+        crate::keep_com_running(); // Another test may be using the capture library.
+        let report = report();
         let runtime_plan = build_runtime_plan(&report);
         let route_plan = build_route_plan(&runtime_plan);
         let discovered = vec![
@@ -1495,6 +1412,13 @@ pub fn has_microphone() -> bool {
         Ok(count)
     };
     count().map_or(true, |count| count > 0)
+}
+
+/// Whether the privacy settings of Windows keep desktop apps away from the microphone.
+#[cfg(target_os = "windows")]
+pub fn microphone_is_blocked() -> bool {
+    build_wasapi_client_foundation(eCapture, false, "microphone".to_string(), None)
+        .is_err_and(|error| error == MICROPHONE_BLOCKED_MESSAGE)
 }
 
 #[cfg(target_os = "windows")]

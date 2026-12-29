@@ -19,7 +19,7 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 ## ✨ Key Features
 
 - 🎯 **Capture Anything:** Record your full desktop, a specific window, or drag to select a custom capture region.
-- 📸 **Screenshots You Can Mark Up:** Press <kbd>Print</kbd>, drag a region, draw on it right there, then copy or save.
+- 📸 **Screenshots You Can Mark Up:** Press <kbd>Print</kbd>, drag a region, draw on it right there, then copy or save. Or record a video of that region.
 - 🔊 **Clear Audio:** Capture your microphone narrations, your system's internal audio, or mix both together effortlessly.
 - ⌨️ **Keyboard-First:** Control your entire recording session using global keyboard shortcuts without needing to click around.
 - ⚡ **High Performance:** Built with modern technologies (Rust) to ensure smooth recording without draining your system resources.
@@ -54,6 +54,8 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 | <kbd>Ctrl/Cmd</kbd> + <kbd>S</kbd> | Save to `~/Pictures/Record Screen` |
 | <kbd>Ctrl/Cmd</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Choose where to save |
 | <kbd>Esc</kbd> | Close without saving (while typing: cancel the text first) |
+
+**Want a video instead?** Click **Record** in the same toolbar, or press <kbd>Ctrl/Cmd</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd>. The two buttons next to it choose the sound: microphone and system audio. Press <kbd>Ctrl/Cmd</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> again to stop. (Not on Wayland yet.)
 
 <details>
 <summary><b>Drawing tools and their keys</b></summary>
@@ -94,6 +96,8 @@ Depending on your operating system, the app needs permission to capture your scr
 
 - **macOS:** When you first run the app, you will be prompted to allow **Screen Recording** and **Microphone** access in System Settings. Just follow the on-screen instructions.
 - **Windows / Linux:** Generally works out of the box! On some modern Linux setups (like Wayland), your system will ask you to confirm screen sharing when you start a recording.
+
+Once a day, when you open the app, it asks GitHub whether there is a newer version and shows a button if so. Turn this off under **Settings → Check for updates**.
 
 ---
 

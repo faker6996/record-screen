@@ -117,6 +117,34 @@ impl Drop for FinalizationGuard {
     }
 }
 
+/// A region to record once, without changing what the launcher is set to record. The position is
+/// relative to the source, like the custom region in the settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RecordingRegion {
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) source_capture_target_id: String,
+    pub(crate) source_origin_x: i32,
+    pub(crate) source_origin_y: i32,
+    pub(crate) source_scale_factor_milli: u32,
+}
+
+impl RecordingRegion {
+    fn apply_to(self, settings: &mut storage::AppSettings) {
+        settings.capture_target_id = capture::CUSTOM_REGION_TARGET_ID.to_string();
+        settings.region_x = self.x;
+        settings.region_y = self.y;
+        settings.region_width = self.width;
+        settings.region_height = self.height;
+        settings.region_source_capture_target_id = self.source_capture_target_id;
+        settings.region_source_origin_x = self.source_origin_x;
+        settings.region_source_origin_y = self.source_origin_y;
+        settings.region_source_scale_factor_milli = self.source_scale_factor_milli;
+    }
+}
+
 struct StartupContext {
     recording_options: RecordingOptions,
     startup_pending: Arc<AtomicBool>,
@@ -191,6 +219,20 @@ pub fn toggle_recording(app: &AppHandle) -> Result<RecorderSnapshot, String> {
 }
 
 pub fn start_recording(app: &AppHandle) -> Result<RecorderSnapshot, String> {
+    start_recording_of(app, None)
+}
+
+pub(crate) fn start_region_recording(
+    app: &AppHandle,
+    region: RecordingRegion,
+) -> Result<RecorderSnapshot, String> {
+    start_recording_of(app, Some(region))
+}
+
+fn start_recording_of(
+    app: &AppHandle,
+    region: Option<RecordingRegion>,
+) -> Result<RecorderSnapshot, String> {
     let _ = crate::mic_check::stop_mic_check(app);
     let mut settings = with_core(app, |core| core.settings())?;
     #[cfg(target_os = "macos")]
@@ -244,6 +286,9 @@ pub fn start_recording(app: &AppHandle) -> Result<RecorderSnapshot, String> {
     }
     if settings_changed {
         persist_settings(app)?;
+    }
+    if let Some(region) = region {
+        region.apply_to(&mut settings);
     }
     let output_path = storage::next_recording_path(&settings.output_directory)
         .map_err(|error| error.to_string())?;
@@ -787,6 +832,8 @@ fn spawn_recording_startup(app: AppHandle, context: StartupContext) {
                     sync_hud_for_current_settings(&app, &snapshot);
                 }
                 emit_runtime_error(&app, &error);
+                // Whoever pressed the shortcut would otherwise only see that nothing happens.
+                let _ = window::focus_launcher(&app);
                 return;
             }
         };

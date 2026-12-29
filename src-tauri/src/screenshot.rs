@@ -1,5 +1,5 @@
 //! Screenshot sessions: freeze the desktop, show an annotation overlay on it, then copy or save the
-//! image the overlay exports. One overlay covers all monitors where that is possible, see
+//! image the overlay exports, or record the selected region instead. One overlay covers all monitors where that is possible, see
 //! [`desktop_span`]; otherwise every monitor gets its own.
 
 use std::{
@@ -13,16 +13,21 @@ use std::{
     time::{Duration, Instant},
 };
 
+use app_core::RecorderStatus;
 use screenshot::{Frame, MonitorArea, ScreenshotError};
+use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 
 use crate::{
+    capture_capabilities,
     commands::library,
     desktop_span::{self, DesktopSpan},
-    emit_runtime_error, runtime_log,
+    emit_runtime_error,
+    recording::{self, RecordingRegion},
+    runtime_log,
     window::{self, surface_initialization_script},
     with_core,
 };
@@ -34,6 +39,9 @@ const LAUNCHER_HIDE_DELAY: Duration = Duration::from_millis(250);
 const LAUNCHER_FOCUS_TIMEOUT: Duration = Duration::from_secs(3);
 const SESSION_CLOSED: &str = "This screenshot session is no longer open.";
 const FRAME_HEADER_LEN: usize = 8;
+/// Smaller regions cannot be encoded on every platform. The page knows the same limit.
+const MIN_RECORDING_SIDE: u32 = 64;
+const RECORD_REQUESTED_EVENT: &str = "screenshot://record-requested";
 /// An overlay that never draws would leave an invisible session blocking the shortcut.
 const OVERLAY_READY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -50,6 +58,24 @@ pub(crate) enum SaveMode {
     Dialog,
 }
 
+/// A part of the frozen frame, in its pixels.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub(crate) struct FrameRegion {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+/// The sound a recording started from the overlay will have.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RecordingChoices {
+    mic_enabled: bool,
+    system_audio_enabled: bool,
+    supports_system_audio: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct ScreenshotState {
     session: Mutex<Option<Session>>,
@@ -62,6 +88,8 @@ struct Session {
     id: u64,
     /// One entry per overlay; `None` until its monitor has been captured.
     frames: HashMap<String, Option<Arc<Frame>>>,
+    /// The part of the desktop below each overlay.
+    areas: HashMap<String, MonitorArea>,
     focus_label: Option<String>,
     spans_monitors: bool,
     has_visible_overlay: bool,
@@ -83,6 +111,7 @@ impl ScreenshotState {
         *session = Some(Session {
             id,
             frames: HashMap::new(),
+            areas: HashMap::new(),
             focus_label: None,
             spans_monitors: false,
             has_visible_overlay: false,
@@ -260,6 +289,7 @@ fn open_overlays(app: &AppHandle, id: u64) -> Result<(), ScreenshotError> {
         session.focus_label = labels.get(focus_index).cloned();
         session.spans_monitors = span.is_some();
         session.frames = labels.iter().map(|label| (label.clone(), None)).collect();
+        session.areas = labels.iter().cloned().zip(areas.iter().copied()).collect();
     })?;
 
     // A webview takes longer to start than the screen takes to capture, so do both at once. The
@@ -529,6 +559,152 @@ fn set_overlays_visible(app: &AppHandle, id: u64, visible: bool) {
     }
 }
 
+/// Whether a region selected on an overlay can be recorded right now. XWayland does not show the
+/// other windows, so a region recorded through it would stay black.
+fn can_record(app: &AppHandle) -> bool {
+    let is_wayland = cfg!(target_os = "linux")
+        && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty());
+    let is_idle = with_core(app, |core| core.recorder_status())
+        .is_ok_and(|status| status == RecorderStatus::Idle);
+    is_idle && !is_wayland && capture_capabilities::supports_custom_region()
+}
+
+pub(crate) fn recording_choices(app: &AppHandle) -> Result<Option<RecordingChoices>, String> {
+    if !can_record(app) {
+        return Ok(None);
+    }
+    let settings = with_core(app, |core| core.settings())?;
+    Ok(Some(RecordingChoices {
+        mic_enabled: settings.mic_enabled,
+        system_audio_enabled: settings.system_audio_enabled,
+        supports_system_audio: capture_capabilities::current_capture_capabilities()
+            .supports_system_audio,
+    }))
+}
+
+/// Lets the recording shortcut record the selected region while an overlay is open, instead of a
+/// video of the frozen screen. Returns `false` when there is no overlay to ask.
+pub(crate) fn request_recording(app: &AppHandle) -> bool {
+    let is_open = state(app)
+        .lock()
+        .as_ref()
+        .is_some_and(|session| session.has_visible_overlay);
+    is_open && can_record(app) && app.emit(RECORD_REQUESTED_EVENT, ()).is_ok()
+}
+
+/// Closes the session and records `region` of the overlay `label` live.
+pub(crate) fn record(app: &AppHandle, label: &str, region: FrameRegion) -> Result<(), String> {
+    let id = state(app).session_of(label)?;
+    let frame = state(app).wait_for_frame(label)?;
+    if !can_record(app) {
+        return Err("A region cannot be recorded right now.".to_string());
+    }
+    let area = state(app)
+        .lock()
+        .as_ref()
+        .and_then(|session| session.areas.get(label).copied())
+        .ok_or_else(|| SESSION_CLOSED.to_string())?;
+    let region = recording_region(
+        region,
+        (frame.width, frame.height),
+        recording_source(&area)?,
+    )?;
+
+    // The launcher would end up in the video.
+    let _ = state(app).update(id, |session| session.restore_launcher = false);
+    close(app, id);
+    thread::sleep(LAUNCHER_HIDE_DELAY);
+    if let Err(error) = recording::start_region_recording(app, region) {
+        emit_runtime_error(app, &error);
+        let _ = window::focus_launcher(app);
+    }
+    Ok(())
+}
+
+/// What the recorder has to be told to find a monitor or the whole desktop again.
+struct RecordingSource {
+    capture_target_id: String,
+    origin_x: i32,
+    origin_y: i32,
+    width: u32,
+    height: u32,
+    scale_factor_milli: u32,
+}
+
+#[cfg(not(target_os = "macos"))]
+fn recording_source(area: &MonitorArea) -> Result<RecordingSource, String> {
+    Ok(RecordingSource {
+        capture_target_id: capture::FULL_DESKTOP_TARGET_ID.to_string(),
+        origin_x: area.x,
+        origin_y: area.y,
+        width: area.width,
+        height: area.height,
+        scale_factor_milli: (area.scale_factor.max(1.0) * 1000.0).round() as u32,
+    })
+}
+
+/// macOS records one display at a time and measures regions in the units of that display.
+#[cfg(target_os = "macos")]
+fn recording_source(area: &MonitorArea) -> Result<RecordingSource, String> {
+    let scale = area.scale_factor.max(1.0);
+    let left = (f64::from(area.x) / scale).round() as i32;
+    let top = (f64::from(area.y) / scale).round() as i32;
+    capture_macos::list_capture_targets()
+        .into_iter()
+        .find_map(|target| {
+            let (origin_x, origin_y, width, height, scale_factor_milli) =
+                capture_macos::logical_target_display_context(&target.id)?;
+            let to_source = |length: u32| {
+                (f64::from(length) * f64::from(scale_factor_milli) / 1000.0).round() as u32
+            };
+            ((origin_x, origin_y) == (left, top)).then(|| RecordingSource {
+                capture_target_id: target.id,
+                origin_x,
+                origin_y,
+                width: to_source(width),
+                height: to_source(height),
+                scale_factor_milli,
+            })
+        })
+        .ok_or_else(|| "The display of this region was not found.".to_string())
+}
+
+fn recording_region(
+    region: FrameRegion,
+    (frame_width, frame_height): (u32, u32),
+    source: RecordingSource,
+) -> Result<RecordingRegion, String> {
+    let is_inside = region
+        .x
+        .checked_add(region.width)
+        .is_some_and(|right| right <= frame_width)
+        && region
+            .y
+            .checked_add(region.height)
+            .is_some_and(|bottom| bottom <= frame_height);
+    if !is_inside || region.width < MIN_RECORDING_SIDE || region.height < MIN_RECORDING_SIDE {
+        return Err(format!(
+            "Select at least {MIN_RECORDING_SIDE} × {MIN_RECORDING_SIDE} pixels to record."
+        ));
+    }
+    let across = |value: u32| scaled(value, source.width, frame_width);
+    let down = |value: u32| scaled(value, source.height, frame_height);
+    Ok(RecordingRegion {
+        x: across(region.x),
+        y: down(region.y),
+        width: across(region.width),
+        height: down(region.height),
+        source_capture_target_id: source.capture_target_id,
+        source_origin_x: source.origin_x,
+        source_origin_y: source.origin_y,
+        source_scale_factor_milli: source.scale_factor_milli,
+    })
+}
+
+fn scaled(value: u32, to: u32, from: u32) -> u32 {
+    (u64::from(value) * u64::from(to) / u64::from(from.max(1))) as u32
+}
+
 pub(crate) fn cancel(app: &AppHandle, label: &str) -> Result<(), String> {
     let id = state(app).session_of(label)?;
     close(app, id);
@@ -539,7 +715,7 @@ pub(crate) fn cancel(app: &AppHandle, label: &str) -> Result<(), String> {
 mod tests {
     use std::sync::Arc;
 
-    use super::ScreenshotState;
+    use super::{FrameRegion, RecordingSource, ScreenshotState, recording_region};
     use screenshot::Frame;
 
     #[test]
@@ -559,6 +735,54 @@ mod tests {
                 .take(second)
                 .is_some_and(|session| session.restore_launcher)
         );
+    }
+
+    fn region_on_a_monitor(
+        region: (u32, u32, u32, u32),
+        source_size: (u32, u32),
+    ) -> Result<(u32, u32, u32, u32), String> {
+        let (x, y, width, height) = region;
+        let region = FrameRegion {
+            x,
+            y,
+            width,
+            height,
+        };
+        let source = RecordingSource {
+            capture_target_id: "full-desktop".to_string(),
+            origin_x: 1920,
+            origin_y: 0,
+            width: source_size.0,
+            height: source_size.1,
+            scale_factor_milli: 1000,
+        };
+        recording_region(region, (2880, 1800), source).map(|region| {
+            assert_eq!((region.source_origin_x, region.source_origin_y), (1920, 0));
+            (region.x, region.y, region.width, region.height)
+        })
+    }
+
+    #[test]
+    fn records_the_selected_part_of_the_monitor() {
+        let selection = (300, 200, 640, 360);
+        assert_eq!(region_on_a_monitor(selection, (2880, 1800)), Ok(selection));
+        // The frame can have more pixels than the units the recorder measures the monitor in.
+        assert_eq!(
+            region_on_a_monitor(selection, (1440, 900)),
+            Ok((150, 100, 320, 180))
+        );
+    }
+
+    #[test]
+    fn does_not_record_a_region_that_is_too_small_or_outside() {
+        for region in [
+            (0, 0, 63, 200),
+            (0, 0, 200, 63),
+            (2800, 0, 100, 100),
+            (u32::MAX, 0, 100, 100),
+        ] {
+            assert!(region_on_a_monitor(region, (2880, 1800)).is_err());
+        }
     }
 
     #[test]

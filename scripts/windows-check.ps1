@@ -77,6 +77,16 @@ function Install($file) {
   Start-Process $file '/S' -Wait; Start-Sleep 1
   Get-ChildItem "$env:LOCALAPPDATA\Record Screen\record-screen-desktop.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -Expand FullName
 }
+# The length of a video in seconds, read from its header.
+function Mp4Seconds($file) {
+  $b = [IO.File]::ReadAllBytes($file); $i = [Text.Encoding]::GetEncoding(28591).GetString($b).LastIndexOf('mvhd', [StringComparison]::Ordinal); if ($i -lt 0) { return 0 }
+  $num = { param($at) $v = [uint64]0; foreach ($k in 0..3) { $v = $v * 256 + $b[$at + $k] }; $v }
+  (& $num ($i + 20)) / (& $num ($i + 16))
+}
+function Mp4Size($file) {
+  $b = [IO.File]::ReadAllBytes($file); $i = [Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf('tkhd', [StringComparison]::Ordinal); if ($i -lt 0) { return '' }
+  "$($b[$i + 80] * 256 + $b[$i + 81])x$($b[$i + 84] * 256 + $b[$i + 85])"
+}
 function Section($t) { Say "`n== $t" }
 
 # A detailed wallpaper makes wrong pixels visible.
@@ -147,11 +157,23 @@ if (Overlay) { [U]::Keys($ESC); Start-Sleep 1; [U]::Keys($ESC) }
 foreach ($mic in $true, $false) {
   Section "Recording, microphone setting $mic (this machine has no sound devices)"
   StopApp; SetCfg @{ micEnabled = $mic; outputDirectory = "$env:USERPROFILE\Videos\rec-$mic" }; Start-Process $exe '--background'; Start-Sleep 7; [U]::WatchConsoles()
-  [U]::Keys($CTRL, $SHIFT, $keyR); $hud = Await { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen HUD' } } 8; Ok 'controls appear' ([bool]$hud); Start-Sleep 6; Snap "10-recording-$mic"; [U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 7; Snap "11-recorded-$mic"
+  $held = [Diagnostics.Stopwatch]::StartNew(); [U]::Keys($CTRL, $SHIFT, $keyR); $hud = Await { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen HUD' } } 8; Ok 'controls appear' ([bool]$hud); Start-Sleep 6; Snap "10-recording-$mic"
+  # Windows only sends a picture when something changes, so keep the pointer moving until the end.
+  foreach ($i in 1..15) { [U]::SetCursorPos(300 + 4 * $i, 300) | Out-Null; Start-Sleep -Milliseconds 40 }
+  [U]::Keys($CTRL, $SHIFT, $keyR); $held.Stop(); Start-Sleep 7; Snap "11-recorded-$mic"
   $v = @(Get-ChildItem "$env:USERPROFILE\Videos\rec-$mic" -File -ErrorAction SilentlyContinue); Ok 'video written' ($v.Count -ge 1 -and $v[0].Length -gt 20000) (($v | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')
+  $length = if ($v.Count) { Mp4Seconds $v[0].FullName } else { 0 }; Ok 'nothing missing at the start' ($held.Elapsed.TotalSeconds - $length -lt 1.2) ("{0:n1} of {1:n1} s" -f $length, $held.Elapsed.TotalSeconds)
   if ($v.Count -and $v[0].Length -lt 8MB) { Copy-Item $v[0].FullName "$Out\recording-$mic$($v[0].Extension)" }
   $seen = [U]::StopWatching(); Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
 }
+
+Section 'Recording a region from the screenshot'
+$dir = "$env:USERPROFILE\Videos\rec-region"; StopApp; SetCfg @{ outputDirectory = $dir }; Start-Process $exe '--background'; Start-Sleep 6
+[U]::Keys($CTRL, $SHIFT, $TWO); Await { Overlay } 15 | Out-Null; Start-Sleep 1; [U]::Drag(200, 150, 600, 450); Start-Sleep 1; Snap '14-region-selected'
+[U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 5; Ok 'the frozen screen is gone' (-not (Overlay)); Snap '15-region-recording'; [U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 5
+$v = @(Get-ChildItem $dir -File -ErrorAction SilentlyContinue); $size = if ($v.Count) { Mp4Size $v[0].FullName }; Ok 'the video has the size of the region' ($size -eq '400x300') $size
+if ($v.Count -and $v[0].Length -lt 8MB) { Copy-Item $v[0].FullName "$Out\region$($v[0].Extension)" }
+Ok 'the launcher still records the desktop' ((Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json).captureTargetId -eq 'full-desktop')
 
 Section 'Opening it again'
 Start-Process $exe; Ok 'launcher opens, one instance' ([bool](Await { Launcher } 10) -and @(Get-Process record-screen-desktop).Count -eq 1); Start-Sleep 2; Snap '12-again'

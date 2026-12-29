@@ -14,6 +14,7 @@ import type {
   RuntimeDiagnostics,
   ShortcutBinding,
 } from '../../../types/desktop'
+import { isMicrophoneBlocked } from '../../../utils/microphone-access'
 import { SourceTiles, type SourceKind, type SourceTile } from './SourceTiles'
 
 const FULL_DESKTOP_TARGET_ID = 'full-desktop'
@@ -25,6 +26,7 @@ interface RecorderPanelProps {
   captureTargets: CaptureTargetOption[]
   diagnostics: RuntimeDiagnostics
   modeSwitch: ReactNode
+  onOpenMicrophoneSettings: () => Promise<void>
   onOpenRegionSelector: () => Promise<void>
   onPauseResume: () => Promise<void>
   onPickOutputDirectory: () => Promise<void>
@@ -137,6 +139,7 @@ export function RecorderPanel({
   captureTargets,
   diagnostics,
   modeSwitch,
+  onOpenMicrophoneSettings,
   onOpenRegionSelector,
   onPauseResume,
   onPickOutputDirectory,
@@ -325,6 +328,11 @@ export function RecorderPanel({
     }
   }
 
+  async function recordWithoutMicrophone() {
+    await onToggleMicrophone()
+    await onToggleRecording()
+  }
+
   return (
     <section aria-label="Recorder controls" className="stage-page recorder-panel">
       <StageHeader
@@ -341,7 +349,31 @@ export function RecorderPanel({
         title={title}
       />
 
-      {runtimeError ? (
+      {isIdle && recorder.micEnabled && isMicrophoneBlocked(runtimeError ?? micCheckError) ? (
+        <section className="notice notice--danger" role="alert">
+          <strong>The microphone is blocked</strong>
+          <p>
+            Your system does not let desktop apps use it. Allow it in the system settings, or
+            record without your voice.
+          </p>
+          <div className="notice__actions">
+            <button
+              className="button button--emphasis button--small"
+              onClick={() => void onOpenMicrophoneSettings()}
+              type="button"
+            >
+              Open microphone settings
+            </button>
+            <button
+              className="button button--secondary button--small"
+              onClick={() => void recordWithoutMicrophone()}
+              type="button"
+            >
+              Turn off microphone and record
+            </button>
+          </div>
+        </section>
+      ) : runtimeError ? (
         <section className="notice notice--danger" role="alert">
           <strong>Recorder issue</strong>
           <p>{runtimeError}</p>
@@ -592,7 +624,8 @@ export function RecorderPanel({
         </>
       )}
 
-      {isIdle && (micCheckError || micEnumerationUnavailable) ? (
+      {isIdle &&
+      ((micCheckError && !isMicrophoneBlocked(micCheckError)) || micEnumerationUnavailable) ? (
         <section className="notice notice--warning" role="status">
           <strong>
             {micEnumerationUnavailable

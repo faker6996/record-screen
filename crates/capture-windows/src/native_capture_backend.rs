@@ -1,10 +1,10 @@
+use crate::open_windows::list_open_windows;
 use capture::{
     ActiveRecording, CUSTOM_REGION_TARGET_ID, CaptureBackendAvailability, CaptureBackendDescriptor,
     CaptureBackendFactory, CaptureBackendRuntimeReport, CaptureController, CaptureError,
     CaptureTargetOption, DEFAULT_AUDIO_INPUT_ID, FULL_DESKTOP_TARGET_ID, RecordingArtifact,
     RecordingOptions, full_desktop_target,
 };
-use serde::Deserialize;
 #[cfg(target_os = "windows")]
 use std::{
     collections::VecDeque,
@@ -16,7 +16,7 @@ use std::{
     },
     thread,
     thread::JoinHandle,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 #[cfg(target_os = "windows")]
 use windows::{
@@ -149,8 +149,7 @@ pub struct WindowsGraphicsCaptureController {
     worker_handle: Option<JoinHandle<()>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 struct MonitorDescriptor {
     device_name: String,
     label: String,
@@ -159,18 +158,6 @@ struct MonitorDescriptor {
     x: i32,
     y: i32,
     primary: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WindowDescriptor {
-    id: i64,
-    title: String,
-    process_name: String,
-    width: u32,
-    height: u32,
-    x: i32,
-    y: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,7 +379,7 @@ impl WindowsGraphicsCaptureController {
         }
 
         let target = resolve_target(&options)?;
-        let active_recording = ActiveRecording {
+        let mut active_recording = ActiveRecording {
             backend_name: "Windows Graphics Capture".to_string(),
             encoder_label: super::native_encoder_backend::preferred_encoder_label()
                 .unwrap_or_else(|| "Windows Media Foundation H.264".to_string()),
@@ -400,16 +387,35 @@ impl WindowsGraphicsCaptureController {
             started_at: SystemTime::now(),
             target_label: target.label,
         };
-        let started_at = active_recording.started_at;
         let output_path = options.output_path.clone();
         let (stop_tx, stop_rx) = mpsc::channel();
         let (finished_tx, finished_rx) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
         let thread_options = options.clone();
         let worker_handle = thread::spawn(move || {
-            let result =
-                run_native_recording_thread(thread_options, started_at, output_path, stop_rx);
+            let result = run_native_recording_thread(
+                thread_options,
+                output_path,
+                stop_rx,
+                RecordingStart::new(started_tx),
+            );
             let _ = finished_tx.send(result);
         });
+
+        // The controls count from here on, so they must not start before the video does.
+        match started_rx.recv() {
+            Ok(started_at) => active_recording.started_at = started_at,
+            Err(_) => {
+                let result = finished_rx.recv();
+                let _ = worker_handle.join();
+                return Err(match result {
+                    Ok(Err(error)) => error,
+                    _ => CaptureError::SpawnFailed(
+                        "the Windows recording ended before its first frame".to_string(),
+                    ),
+                });
+            }
+        }
 
         Ok(Self {
             active_recording,
@@ -516,7 +522,7 @@ pub fn list_capture_targets() -> Vec<CaptureTargetOption> {
         }));
     }
 
-    if let Ok(windows) = query_windows() {
+    if let Ok(windows) = list_open_windows() {
         targets.extend(windows.into_iter().map(|window| CaptureTargetOption {
             id: format!("{WINDOW_TARGET_PREFIX}{}", window.id),
             label: format!("Window · {}", window.title),
@@ -530,12 +536,15 @@ pub fn list_capture_targets() -> Vec<CaptureTargetOption> {
     targets
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn preview_target_bounds(
     capture_target_id: &str,
     region_x: u32,
     region_y: u32,
     region_width: u32,
     region_height: u32,
+    region_source_origin_x: i32,
+    region_source_origin_y: i32,
 ) -> Result<(i32, i32, u32, u32), CaptureError> {
     let target = resolve_target(&RecordingOptions {
         output_path: std::env::temp_dir().join("record-screen-preview.mp4"),
@@ -551,8 +560,8 @@ pub fn preview_target_bounds(
         region_width,
         region_height,
         region_source_capture_target_id: FULL_DESKTOP_TARGET_ID.to_string(),
-        region_source_origin_x: 0,
-        region_source_origin_y: 0,
+        region_source_origin_x,
+        region_source_origin_y,
         region_source_scale_factor_milli: 1000,
     })?;
     let (width, height) = target.video_size.unwrap_or((640, 360));
@@ -592,7 +601,7 @@ pub(crate) fn resolve_target(options: &RecordingOptions) -> Result<ResolvedTarge
     }
 
     if let Some(window_id) = target_id.strip_prefix(WINDOW_TARGET_PREFIX) {
-        let window = query_windows()?
+        let window = list_open_windows()?
             .into_iter()
             .find(|item| item.id.to_string() == window_id)
             .ok_or_else(|| {
@@ -617,8 +626,8 @@ pub(crate) fn resolve_target(options: &RecordingOptions) -> Result<ResolvedTarge
                 options.region_x, options.region_y, options.region_width, options.region_height
             ),
             source: "desktop".to_string(),
-            offset_x: Some(options.region_x as i32),
-            offset_y: Some(options.region_y as i32),
+            offset_x: Some(options.region_source_origin_x + options.region_x as i32),
+            offset_y: Some(options.region_source_origin_y + options.region_y as i32),
             video_size: Some((options.region_width.max(64), options.region_height.max(64))),
         });
     }
@@ -895,23 +904,60 @@ fn build_runtime_foundation_objects(
     })
 }
 
+/// Tells the controller when the video begins.
+#[cfg(target_os = "windows")]
+struct RecordingStart {
+    started_tx: Option<Sender<SystemTime>>,
+    started_at: SystemTime,
+    capturing_since: Option<Instant>,
+}
+
+#[cfg(target_os = "windows")]
+impl RecordingStart {
+    /// A window that never draws sends no frame, which must not keep the controls waiting.
+    const MAX_WAIT: Duration = Duration::from_secs(1);
+
+    fn new(started_tx: Sender<SystemTime>) -> Self {
+        Self {
+            started_tx: Some(started_tx),
+            started_at: SystemTime::now(),
+            capturing_since: None,
+        }
+    }
+
+    /// Call once per round of the recording loop. Only the first frame matters.
+    fn update(&mut self, has_video: bool) {
+        let capturing_since = *self.capturing_since.get_or_insert_with(Instant::now);
+        if !has_video && capturing_since.elapsed() < Self::MAX_WAIT {
+            return;
+        }
+        if let Some(started_tx) = self.started_tx.take() {
+            self.started_at = SystemTime::now();
+            let _ = started_tx.send(self.started_at);
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn run_native_recording_thread(
     mut options: RecordingOptions,
-    started_at: SystemTime,
     output_path: std::path::PathBuf,
     stop_rx: Receiver<()>,
+    mut start: RecordingStart,
 ) -> Result<RecordingArtifact, CaptureError> {
     // The microphone is on by default, which must not stop a PC without one from recording. One
     // that is there but fails still reports its error, so that nobody loses their voice unnoticed.
     options.mic_enabled = options.mic_enabled && super::native_audio_backend::has_microphone();
+    if options.capture_target_id == CUSTOM_REGION_TARGET_ID {
+        place_region_in_picture(&mut options, &query_monitors()?);
+    }
 
     if let Some(monitors) = desktop_composite_monitors(&options)? {
         return run_multi_monitor_native_recording_thread(
             options,
-            started_at,
             output_path,
             stop_rx,
+            start,
             monitors,
         );
     }
@@ -924,11 +970,10 @@ fn run_native_recording_thread(
         item_size.Width.max(1) as u32,
         item_size.Height.max(1) as u32,
     );
-    let available_audio_inputs = crate::list_audio_inputs();
     let mut microphone_worker = if options.mic_enabled {
         match super::native_audio_backend::start_microphone_worker_for_input(
             &options.audio_input_id,
-            &available_audio_inputs,
+            &crate::list_audio_inputs(),
         ) {
             Ok(worker) => Some(worker),
             Err(error) => {
@@ -1022,6 +1067,7 @@ fn run_native_recording_thread(
                     &mut audio_samples_written,
                     &mut video_samples_written,
                 )?;
+                start.update(video_samples_written);
 
                 thread::sleep(Duration::from_millis(16));
             }
@@ -1074,15 +1120,15 @@ fn run_native_recording_thread(
     loopback_stop_result?;
 
     finalize_result?;
-    build_recording_artifact(&output_path, started_at, SystemTime::now())
+    build_recording_artifact(&output_path, start.started_at, SystemTime::now())
 }
 
 #[cfg(target_os = "windows")]
 fn run_multi_monitor_native_recording_thread(
     options: RecordingOptions,
-    started_at: SystemTime,
     output_path: std::path::PathBuf,
     stop_rx: Receiver<()>,
+    mut start: RecordingStart,
     monitors: Vec<MonitorDescriptor>,
 ) -> Result<RecordingArtifact, CaptureError> {
     let mut foundation = build_desktop_runtime_foundation_objects(&monitors)?;
@@ -1091,11 +1137,10 @@ fn run_multi_monitor_native_recording_thread(
         foundation.composite_width,
         foundation.composite_height,
     );
-    let available_audio_inputs = crate::list_audio_inputs();
     let mut microphone_worker = if options.mic_enabled {
         match super::native_audio_backend::start_microphone_worker_for_input(
             &options.audio_input_id,
-            &available_audio_inputs,
+            &crate::list_audio_inputs(),
         ) {
             Ok(worker) => Some(worker),
             Err(error) => {
@@ -1182,6 +1227,7 @@ fn run_multi_monitor_native_recording_thread(
                 &mut audio_samples_written,
                 &mut video_samples_written,
             )?;
+            start.update(video_samples_written);
 
             thread::sleep(Duration::from_millis(16));
         }
@@ -1233,7 +1279,7 @@ fn run_multi_monitor_native_recording_thread(
     microphone_stop_result?;
     loopback_stop_result?;
     finalize_result?;
-    build_recording_artifact(&output_path, started_at, SystemTime::now())
+    build_recording_artifact(&output_path, start.started_at, SystemTime::now())
 }
 
 #[cfg(target_os = "windows")]
@@ -1672,32 +1718,44 @@ fn build_native_crop_rect_from_dimensions(
         return None;
     }
 
-    let source_scale = (options.region_source_scale_factor_milli.max(1) as f64) / 1000.0;
-    if source_scale <= 0.0 || source_width == 0 || source_height == 0 {
+    let (x, y) = (options.region_x, options.region_y);
+    if x >= source_width || y >= source_height {
         return None;
     }
-
-    let x =
-        ((options.region_x as i32 - options.region_source_origin_x).max(0) as f64) / source_scale;
-    let y =
-        ((options.region_y as i32 - options.region_source_origin_y).max(0) as f64) / source_scale;
-    if x >= source_width as f64 || y >= source_height as f64 {
-        return None;
-    }
-
-    let width = ((options.region_width.max(1) as f64) / source_scale)
-        .max(1.0)
-        .min(source_width as f64 - x);
-    let height = ((options.region_height.max(1) as f64) / source_scale)
-        .max(1.0)
-        .min(source_height as f64 - y);
 
     Some(CropRect {
-        x: x.floor() as u32,
-        y: y.floor() as u32,
-        width: width.floor().max(1.0) as u32,
-        height: height.floor().max(1.0) as u32,
+        x,
+        y,
+        width: options.region_width.clamp(1, source_width - x),
+        height: options.region_height.clamp(1, source_height - y),
     })
+}
+
+/// Moves a region that is relative to its monitor to where that monitor is in the recorded picture,
+/// which starts at the top left monitor when it shows all of them. Everything is in physical
+/// pixels, so the scale factor of the monitor does not matter.
+fn place_region_in_picture(options: &mut RecordingOptions, monitors: &[MonitorDescriptor]) {
+    if options.capture_target_id != CUSTOM_REGION_TARGET_ID {
+        return;
+    }
+    let source_id = options.region_source_capture_target_id.as_str();
+    let source_monitors = monitors.iter().filter(|monitor| {
+        source_id == FULL_DESKTOP_TARGET_ID
+            || source_id.strip_prefix(MONITOR_TARGET_PREFIX) == Some(monitor.device_name.as_str())
+    });
+    let Some((left, top)) = source_monitors
+        .map(|monitor| (monitor.x, monitor.y))
+        .reduce(|first, next| (first.0.min(next.0), first.1.min(next.1)))
+    else {
+        return;
+    };
+    let place = |position: u32, origin: i32, start: i32| {
+        (i64::from(position) + i64::from(origin) - i64::from(start)).max(0) as u32
+    };
+    options.region_x = place(options.region_x, options.region_source_origin_x, left);
+    options.region_y = place(options.region_y, options.region_source_origin_y, top);
+    options.region_source_origin_x = left;
+    options.region_source_origin_y = top;
 }
 
 #[cfg(target_os = "windows")]
@@ -1819,30 +1877,21 @@ fn flush_pending_audio_packets(
     match (options.mic_enabled, options.system_audio_enabled) {
         (true, true) => {
             while let Some(packet) = try_mix_audio_packets(microphone_queue, loopback_queue)? {
-                ensure_video_stream_seeded_for_audio(
-                    writer_foundation,
-                    video_samples_written,
-                )?;
+                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
                 super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
                 *audio_samples_written = true;
             }
         }
         (true, false) => {
             while let Some(packet) = microphone_queue.pop_front() {
-                ensure_video_stream_seeded_for_audio(
-                    writer_foundation,
-                    video_samples_written,
-                )?;
+                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
                 super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
                 *audio_samples_written = true;
             }
         }
         (false, true) => {
             while let Some(packet) = loopback_queue.pop_front() {
-                ensure_video_stream_seeded_for_audio(
-                    writer_foundation,
-                    video_samples_written,
-                )?;
+                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
                 super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
                 *audio_samples_written = true;
             }
@@ -1921,7 +1970,7 @@ fn ensure_mix_compatible_foundations(
         || microphone.bits_per_sample != 16
     {
         return Err(CaptureError::BackendUnavailable(
-            "Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats."
+            "This microphone and the system audio cannot be recorded together. Turn one of them off and try again."
                 .to_string(),
         ));
     }
@@ -2183,7 +2232,7 @@ fn capture_item_target(options: &RecordingOptions) -> Result<CaptureItemTarget, 
     }
 
     if let Some(window_id) = target_id.strip_prefix(WINDOW_TARGET_PREFIX) {
-        let window = query_windows()?
+        let window = list_open_windows()?
             .into_iter()
             .find(|item| item.id.to_string() == window_id)
             .ok_or_else(|| {
@@ -2392,81 +2441,16 @@ fn display_ordinal(device_name: &str) -> Option<usize> {
     number.checked_sub(1)
 }
 
-fn query_windows() -> Result<Vec<WindowDescriptor>, CaptureError> {
-    parse_json_command(
-        r#"$signature = @"
-using System;
-using System.Runtime.InteropServices;
-public static class NativeWin {
-  [StructLayout(LayoutKind.Sequential)]
-  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-  [DllImport("user32.dll")]
-  public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-}
-"@;
-Add-Type $signature;
-Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object {
-  $rect = New-Object NativeWin+RECT
-  if ([NativeWin]::GetWindowRect($_.MainWindowHandle, [ref]$rect)) {
-    $width = $rect.Right - $rect.Left
-    $height = $rect.Bottom - $rect.Top
-    if ($width -gt 240 -and $height -gt 160 -and $_.MainWindowTitle -notlike 'Record Screen*') {
-      [PSCustomObject]@{
-        id = $_.MainWindowHandle.ToInt64()
-        title = $_.MainWindowTitle
-        processName = $_.ProcessName
-        x = $rect.Left
-        y = $rect.Top
-        width = $width
-        height = $height
-      }
-    }
-  }
-} | ConvertTo-Json -Compress"#,
-    )
-}
-
-fn parse_json_command<T>(script: &str) -> Result<Vec<T>, CaptureError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    let output = crate::powershell(script)
-        .output()
-        .map_err(|error| CaptureError::BackendUnavailable(error.to_string()))?;
-
-    if !output.status.success() {
-        return Err(CaptureError::BackendUnavailable(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ));
-    }
-
-    parse_json_array_or_single(&output.stdout)
-        .map_err(|error| CaptureError::BackendUnavailable(error.to_string()))
-}
-
-fn parse_json_array_or_single<T>(bytes: &[u8]) -> Result<Vec<T>, serde_json::Error>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    if bytes.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let value: serde_json::Value = serde_json::from_slice(bytes)?;
-    match value {
-        serde_json::Value::Array(_) => serde_json::from_value(value),
-        serde_json::Value::Null => Ok(Vec::new()),
-        other => serde_json::from_value(other).map(|item| vec![item]),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        MONITOR_TARGET_PREFIX, native_recording_runtime_supported,
-        native_recording_unsupported_reason,
+        CropRect, MONITOR_TARGET_PREFIX, MonitorDescriptor, build_native_crop_rect_from_dimensions,
+        native_recording_runtime_supported, native_recording_unsupported_reason,
+        place_region_in_picture,
     };
-    use capture::{CUSTOM_REGION_TARGET_ID, DEFAULT_AUDIO_INPUT_ID, RecordingOptions};
+    use capture::{
+        CUSTOM_REGION_TARGET_ID, DEFAULT_AUDIO_INPUT_ID, FULL_DESKTOP_TARGET_ID, RecordingOptions,
+    };
     use std::path::PathBuf;
 
     fn recording_options(capture_target_id: &str) -> RecordingOptions {
@@ -2490,6 +2474,75 @@ mod tests {
         }
     }
 
+    fn monitor(name: &str, x: i32, y: i32) -> MonitorDescriptor {
+        MonitorDescriptor {
+            device_name: name.to_string(),
+            label: name.to_string(),
+            width: 1920,
+            height: 1080,
+            x,
+            y,
+            primary: x == 0,
+        }
+    }
+
+    /// A 640 x 360 region at 100, 50 on the monitor whose origin is `origin`.
+    fn region_on(source_id: &str, origin: (i32, i32), scale_factor_milli: u32) -> RecordingOptions {
+        RecordingOptions {
+            region_x: 100,
+            region_y: 50,
+            region_source_capture_target_id: source_id.to_string(),
+            region_source_origin_x: origin.0,
+            region_source_origin_y: origin.1,
+            region_source_scale_factor_milli: scale_factor_milli,
+            ..recording_options(CUSTOM_REGION_TARGET_ID)
+        }
+    }
+
+    fn crop_at(x: u32, y: u32) -> Option<CropRect> {
+        Some(CropRect {
+            x,
+            y,
+            width: 640,
+            height: 360,
+        })
+    }
+
+    #[test]
+    fn a_scaled_monitor_does_not_move_or_shrink_the_region() {
+        let mut options = region_on(FULL_DESKTOP_TARGET_ID, (0, 0), 1500);
+        place_region_in_picture(&mut options, &[monitor("DISPLAY1", 0, 0)]);
+        assert_eq!(
+            build_native_crop_rect_from_dimensions(&options, 1920, 1080),
+            crop_at(100, 50)
+        );
+    }
+
+    #[test]
+    fn a_region_stays_on_its_monitor_in_a_picture_of_all_of_them() {
+        let monitors = [monitor("DISPLAY1", 0, 0), monitor("DISPLAY2", -1920, 200)];
+        for (origin, expected) in [((0, 0), (2020, 50)), ((-1920, 200), (100, 250))] {
+            let mut options = region_on(FULL_DESKTOP_TARGET_ID, origin, 1000);
+            place_region_in_picture(&mut options, &monitors);
+            assert_eq!(
+                build_native_crop_rect_from_dimensions(&options, 3840, 1280),
+                crop_at(expected.0, expected.1)
+            );
+        }
+    }
+
+    #[test]
+    fn a_region_in_a_picture_of_its_own_monitor_keeps_its_position() {
+        let monitors = [monitor("DISPLAY1", 0, 0), monitor("DISPLAY2", 1920, 0)];
+        let source_id = format!("{MONITOR_TARGET_PREFIX}DISPLAY2");
+        let mut options = region_on(&source_id, (1920, 0), 1250);
+        place_region_in_picture(&mut options, &monitors);
+        assert_eq!(
+            build_native_crop_rect_from_dimensions(&options, 1920, 1080),
+            crop_at(100, 50)
+        );
+    }
+
     #[test]
     fn mic_plus_system_audio_is_not_blocked_by_native_policy() {
         let mut options = recording_options(&format!("{MONITOR_TARGET_PREFIX}DISPLAY1"));
@@ -2504,6 +2557,7 @@ mod tests {
 
     #[test]
     fn custom_region_is_supported_by_native_policy() {
+        crate::keep_com_running();
         let options = recording_options(CUSTOM_REGION_TARGET_ID);
         assert!(
             native_recording_unsupported_reason(&options).is_none(),

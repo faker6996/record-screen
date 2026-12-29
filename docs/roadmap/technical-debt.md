@@ -1,7 +1,7 @@
 # Nợ kỹ thuật
 
 Các vấn đề đã biết nhưng chưa xử lý. Xong mục nào thì xoá mục đó.
-Ghi nhận ngày 2026-12-28, cập nhật sau đợt tối ưu hiệu suất cùng ngày.
+Ghi nhận ngày 2026-12-28, cập nhật ngày 2026-12-29.
 
 ## Hiệu suất
 
@@ -21,6 +21,7 @@ Ghi nhận ngày 2026-12-28, cập nhật sau đợt tối ưu hiệu suất cù
 
 | Vấn đề | Căn cứ | Hướng xử lý |
 | --- | --- | --- |
+| Lỗi gửi sang giao diện chỉ là câu chữ | `microphone-access.ts` tìm câu chữ để biết micro bị chặn | Gửi kèm mã lỗi từ Rust |
 | Trạng thái "đang chuẩn bị" suy ra từ câu chữ | `RecorderPanel.tsx` và `HudSurface.tsx` tìm chuỗi `preparing the native capture session` trong `pauseNote` | Thêm trạng thái `preparing` vào `RecorderStatus` ở Rust |
 | Hàm tính thời gian viết hai lần | `parseElapsedSeconds` và hàm định dạng có ở cả hai file trên | Gửi số giây từ Rust, dùng chung một hàm định dạng |
 | `use-desktop-state.ts` quá lớn | Hơn 1.000 dòng, mỗi thao tác lặp lại cùng một khối `try/catch` | Tách phần nạp dữ liệu, một hàm chung cho các thao tác cập nhật |
@@ -29,14 +30,21 @@ Ghi nhận ngày 2026-12-28, cập nhật sau đợt tối ưu hiệu suất cù
 
 | Vấn đề | Căn cứ | Hướng xử lý |
 | --- | --- | --- |
+| Chưa tạm dừng được khi quay trên Windows | `WindowsGraphicsCaptureController::pause` luôn báo lỗi, nút trên thanh điều khiển bị mờ | Bỏ khung hình và gói tiếng trong lúc dừng, trừ thời gian dừng khỏi mốc giờ của cả hai luồng |
+| **Làm đầu tiên cho 0.1.47:** Windows chưa quay được micro và tiếng hệ thống cùng lúc khi hai thiết bị khác định dạng | `ensure_mix_compatible_foundations` đòi cùng tần số và số kênh; `try_mix_audio_packets` còn chờ đủ gói của cả hai, mà loa im lặng thì không gửi gói | Mở cả hai ở 48 kHz stereo bằng `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`, trộn theo mốc giờ và chèn khoảng lặng |
+| Bộ cài Windows và macOS chưa ký số | CI build với `--no-sign`, nên hệ điều hành cảnh báo nguồn không rõ | Cần chứng chỉ ký của Windows và tài khoản Apple Developer; khoá để trong GitHub Secrets |
+| Chưa cắt được đầu, cuối video và chưa xuất GIF | Người dùng phải mở phần mềm khác | Thêm vào trang Recent; cắt không mã hoá lại nếu cắt đúng khung chính |
+| Giao diện chỉ có tiếng Anh | Chữ viết thẳng trong các component | Gom chữ vào một chỗ rồi thêm tiếng Việt |
 | Chưa chọn được vùng qua nhiều màn hình trên Windows, macOS và Wayland | `desktop_span::is_supported` chỉ trả về `true` trên X11 | Windows: thử một cửa sổ phủ màn hình ảo. macOS: mỗi màn hình là một Space riêng, cần cách khác |
+| Khi quay vùng chọn từ lớp phủ chụp ảnh, không có khung báo đang quay phần nào | Bản xem trước vùng bị ẩn khi bắt đầu quay để không lọt vào video | Vẽ khung ngay bên ngoài vùng quay |
+| Chưa quay được vùng chọn trên Wayland | XWayland không thấy cửa sổ khác; portal chỉ cho chọn màn hình hoặc cửa sổ. Nút Record bị ẩn | Quay cả màn hình qua portal rồi cắt vùng bằng `videocrop` |
 | Khung chọn vùng quay che đen màn hình khi tắt compositor (X11) | Cửa sổ trong suốt cần compositor; phần chụp ảnh không bị vì vẽ trên ảnh đã chụp | Vẽ khung chọn trên ảnh chụp sẵn như phần chụp ảnh |
 | Danh sách cửa sổ khó phân biệt khi trùng tên | Danh sách chỉ có tiêu đề; ô Window tự chọn mục đầu tiên | Thêm tên ứng dụng, ưu tiên cửa sổ dùng gần nhất |
 
 ## Chưa kiểm chứng trên máy thật
 
 - Wayland (qua portal): quay. Chụp đã thử trên GNOME 50.
-- macOS: chụp màn hình; giao diện mới.
-- Windows: tiếng micro và tiếng hệ thống, nhiều màn hình, màn hình phóng to. Phần còn lại CI thử trên máy Windows thật bằng `scripts/windows-check.ps1`.
+- macOS: chụp màn hình; giao diện mới; quay vùng chọn từ lớp phủ chụp ảnh.
+- Windows: nhiều màn hình; micro thật (mới thử bằng card âm thanh ảo). Phần còn lại CI thử trên máy Windows thật bằng `scripts/windows-check.ps1`.
 - Hai màn hình vật lý (mới thử bằng giả lập).
 - Bộ gõ tiếng Việt trong ô chữ của phần chú thích ảnh.

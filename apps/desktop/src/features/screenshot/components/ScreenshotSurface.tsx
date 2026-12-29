@@ -9,7 +9,12 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { screenshotClient, type ScreenshotSaveMode } from '../../../services/screenshot-client'
+import {
+  MIN_RECORDING_SIDE,
+  screenshotClient,
+  type RecordingChoices,
+  type ScreenshotSaveMode,
+} from '../../../services/screenshot-client'
 import { CropFrame } from '../model/crop-frame'
 import {
   MIN_DRAG_CSS_PX,
@@ -232,6 +237,8 @@ export function ScreenshotSurface() {
   /** The crop is being dragged; the toolbar would sit at its old position, so hide it. */
   const [isAdjusting, setIsAdjusting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  /** Null while a region cannot be recorded; the toolbar then has no recording controls. */
+  const [recordingChoices, setRecordingChoices] = useState<RecordingChoices | null>(null)
 
   const frameCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const annotationCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -447,6 +454,21 @@ export function ScreenshotSurface() {
     })
   }, [frame, loadError, renderStageNow])
 
+  useEffect(() => {
+    let cancelled = false
+    screenshotClient.getRecordingChoices().then(
+      (choices) => {
+        if (!cancelled) {
+          setRecordingChoices(choices)
+        }
+      },
+      () => undefined, // Taking the screenshot still works without it.
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const isEditingText = textDraft !== null
   useEffect(() => {
     if (isEditingText) {
@@ -611,6 +633,70 @@ export function ScreenshotSurface() {
     },
     [],
   )
+
+  const handleRecord = useCallback(async () => {
+    if (submittingRef.current || dragRef.current) {
+      return
+    }
+    const region = stateRef.current.history.present.selection
+    if (!region) {
+      setActionError('Drag over the part of the screen to record first.')
+      return
+    }
+    if (region.width < MIN_RECORDING_SIDE || region.height < MIN_RECORDING_SIDE) {
+      setActionError(
+        `Select at least ${MIN_RECORDING_SIDE} × ${MIN_RECORDING_SIDE} pixels to record.`,
+      )
+      return
+    }
+    submittingRef.current = true
+    setIsSubmitting(true)
+    setActionError(null)
+    try {
+      await screenshotClient.record({
+        x: Math.round(region.x),
+        y: Math.round(region.y),
+        width: Math.round(region.width),
+        height: Math.round(region.height),
+      })
+    } catch (err) {
+      setActionError(errorMessage(err, 'Unable to start the recording.'))
+    } finally {
+      submittingRef.current = false
+      setIsSubmitting(false)
+    }
+  }, [])
+
+  const handleRecordClick = useCallback(() => {
+    void handleRecord()
+  }, [handleRecord])
+
+  useEffect(() => {
+    const subscription = screenshotClient.onRecordRequested(handleRecordClick)
+    return () => {
+      void subscription.then((unsubscribe) => unsubscribe())
+    }
+  }, [handleRecordClick])
+
+  const handleToggleMicrophone = useCallback(async () => {
+    try {
+      const micEnabled = await screenshotClient.toggleMicrophone()
+      setRecordingChoices((choices) => choices && { ...choices, micEnabled })
+      setActionError(null)
+    } catch (err) {
+      setActionError(errorMessage(err, 'Unable to change the microphone.'))
+    }
+  }, [])
+
+  const handleToggleSystemAudio = useCallback(async (enabled: boolean) => {
+    try {
+      const systemAudioEnabled = await screenshotClient.setSystemAudio(enabled)
+      setRecordingChoices((choices) => choices && { ...choices, systemAudioEnabled })
+      setActionError(null)
+    } catch (err) {
+      setActionError(errorMessage(err, 'Unable to change the system audio.'))
+    }
+  }, [])
 
   const handleCancelClick = useCallback(() => {
     void handleCancel()
@@ -1264,6 +1350,10 @@ export function ScreenshotSurface() {
           onCopy={handleCopy}
           onSaveQuick={handleSaveQuick}
           onSaveDialog={handleSaveDialog}
+          recordingChoices={recordingChoices}
+          onToggleMicrophone={handleToggleMicrophone}
+          onToggleSystemAudio={handleToggleSystemAudio}
+          onRecord={handleRecordClick}
           onCancel={handleCancelClick}
         />
       ) : null}
