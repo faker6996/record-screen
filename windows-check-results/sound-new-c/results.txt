@@ -1,0 +1,16 @@
+﻿
+sound devices: CABLE Output (VB-Audio Virtual Cable) <SWD\MMDEVAPI\{0.0.1.00000000}.{68ED5D43-80A4-4104-A4D0-37E7FEA75217}> ; Speakers (VB-Audio Virtual Cable) <SWD\MMDEVAPI\{0.0.0.00000000}.{9054F33F-1CAD-4A0E-A0B5-F26D7711A74B}>
+config: True
+rec mic-first: asked 5.16s video 4.44s missing 0.72s bytes 1610128 finalized False
+rec mic-second: asked 5.16s video 5.08s missing 0.08s bytes 1913827 finalized False
+audio input saved as: {0.0.1.00000000}.{68ed5d43-80a4-4104-a4d0-37e7fea75217}
+rec system-first: asked 5.16s video 5.08s missing 0.08s bytes 1912760 finalized False
+rec system-second: asked 5.15s video 5.08s missing 0.08s bytes 1648277 finalized False
+audio input saved as: {0.0.1.00000000}.{68ed5d43-80a4-4104-a4d0-37e7fea75217}
+rec both-first: asked 5.15s video 5.03s missing 0.12s bytes 1901093 finalized False
+rec both-second: asked 5.15s video 5.08s missing 0.08s bytes 1902175 finalized False
+audio input saved as: {0.0.1.00000000}.{68ed5d43-80a4-4104-a4d0-37e7fea75217}
+rec none-first: asked 5.15s video 5.00s missing 0.15s bytes 1526105 finalized False
+rec none-second: asked 5.16s video 5.00s missing 0.16s bytes 1523952 finalized False
+audio input saved as: {0.0.1.00000000}.{68ed5d43-80a4-4104-a4d0-37e7fea75217}
+rec old-id: asked 5.16s video 5.08s missing 0.08s bytes 1903435 finalized False
