@@ -1,0 +1,16 @@
+﻿with COM kept running (D:\a\record-screen\record-screen\target\debug\build\capture-windows\5f8f622bc0f4c2e3\out\capture_windows-5f8f622bc0f4c2e3.exe): exit 0 x80
+test native_audio_backend::tests::builds_runtime_plan_from_endpoint_report ... ok
+test native_audio_backend::tests::builds_route_plan_from_runtime_plan ... ok
+test native_audio_backend::tests::builds_runtime_intent_from_route_plan ... ok
+test native_audio_backend::tests::follows_the_windows_defaults ... ok
+test native_audio_backend::tests::guesses_by_name_without_a_default ... ok
+test native_capture_backend::tests::a_region_in_a_picture_of_its_own_monitor_keeps_its_position ... ok
+test native_capture_backend::tests::a_region_stays_on_its_monitor_in_a_picture_of_all_of_them ... ok
+test native_capture_backend::tests::a_scaled_monitor_does_not_move_or_shrink_the_region ... ok
+test native_capture_backend::tests::mic_plus_system_audio_is_not_blocked_by_native_policy ... ok
+test native_encoder_backend::tests::output_plan_uses_expected_profile_for_1080p30 ... ok
+test native_encoder_backend::tests::sample_bridge_plan_uses_expected_duration_for_30fps ... ok
+test native_audio_backend::tests::builds_start_plan_from_discovered_inputs ... ok
+test native_capture_backend::tests::custom_region_is_supported_by_native_policy ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+without COM kept running (D:\a\record-screen\record-screen\target\debug\build\capture-windows\5f8f622bc0f4c2e3\out\capture_windows-5f8f622bc0f4c2e3.exe): exit C0000005 x80
