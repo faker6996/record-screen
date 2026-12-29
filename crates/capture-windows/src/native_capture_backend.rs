@@ -1,10 +1,10 @@
+use crate::open_windows::list_open_windows;
 use capture::{
     ActiveRecording, CUSTOM_REGION_TARGET_ID, CaptureBackendAvailability, CaptureBackendDescriptor,
     CaptureBackendFactory, CaptureBackendRuntimeReport, CaptureController, CaptureError,
     CaptureTargetOption, DEFAULT_AUDIO_INPUT_ID, FULL_DESKTOP_TARGET_ID, RecordingArtifact,
     RecordingOptions, full_desktop_target,
 };
-use serde::Deserialize;
 #[cfg(target_os = "windows")]
 use std::{
     collections::VecDeque,
@@ -16,7 +16,7 @@ use std::{
     },
     thread,
     thread::JoinHandle,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 #[cfg(target_os = "windows")]
 use windows::{
@@ -149,8 +149,7 @@ pub struct WindowsGraphicsCaptureController {
     worker_handle: Option<JoinHandle<()>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 struct MonitorDescriptor {
     device_name: String,
     label: String,
@@ -159,18 +158,6 @@ struct MonitorDescriptor {
     x: i32,
     y: i32,
     primary: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WindowDescriptor {
-    id: i64,
-    title: String,
-    process_name: String,
-    width: u32,
-    height: u32,
-    x: i32,
-    y: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,7 +379,7 @@ impl WindowsGraphicsCaptureController {
         }
 
         let target = resolve_target(&options)?;
-        let active_recording = ActiveRecording {
+        let mut active_recording = ActiveRecording {
             backend_name: "Windows Graphics Capture".to_string(),
             encoder_label: super::native_encoder_backend::preferred_encoder_label()
                 .unwrap_or_else(|| "Windows Media Foundation H.264".to_string()),
@@ -400,16 +387,35 @@ impl WindowsGraphicsCaptureController {
             started_at: SystemTime::now(),
             target_label: target.label,
         };
-        let started_at = active_recording.started_at;
         let output_path = options.output_path.clone();
         let (stop_tx, stop_rx) = mpsc::channel();
         let (finished_tx, finished_rx) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
         let thread_options = options.clone();
         let worker_handle = thread::spawn(move || {
-            let result =
-                run_native_recording_thread(thread_options, started_at, output_path, stop_rx);
+            let result = run_native_recording_thread(
+                thread_options,
+                output_path,
+                stop_rx,
+                RecordingStart::new(started_tx),
+            );
             let _ = finished_tx.send(result);
         });
+
+        // The controls count from here on, so they must not start before the video does.
+        match started_rx.recv() {
+            Ok(started_at) => active_recording.started_at = started_at,
+            Err(_) => {
+                let result = finished_rx.recv();
+                let _ = worker_handle.join();
+                return Err(match result {
+                    Ok(Err(error)) => error,
+                    _ => CaptureError::SpawnFailed(
+                        "the Windows recording ended before its first frame".to_string(),
+                    ),
+                });
+            }
+        }
 
         Ok(Self {
             active_recording,
@@ -516,7 +522,7 @@ pub fn list_capture_targets() -> Vec<CaptureTargetOption> {
         }));
     }
 
-    if let Ok(windows) = query_windows() {
+    if let Ok(windows) = list_open_windows() {
         targets.extend(windows.into_iter().map(|window| CaptureTargetOption {
             id: format!("{WINDOW_TARGET_PREFIX}{}", window.id),
             label: format!("Window · {}", window.title),
@@ -592,7 +598,7 @@ pub(crate) fn resolve_target(options: &RecordingOptions) -> Result<ResolvedTarge
     }
 
     if let Some(window_id) = target_id.strip_prefix(WINDOW_TARGET_PREFIX) {
-        let window = query_windows()?
+        let window = list_open_windows()?
             .into_iter()
             .find(|item| item.id.to_string() == window_id)
             .ok_or_else(|| {
@@ -895,39 +901,61 @@ fn build_runtime_foundation_objects(
     })
 }
 
+/// Tells the controller when the video begins.
 #[cfg(target_os = "windows")]
-fn trace(step: &str) {
-    use std::io::Write;
-    let path = std::env::temp_dir().join("rec-trace.txt");
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        let now = SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let _ = writeln!(file, "{} {step}", now.as_millis());
+struct RecordingStart {
+    started_tx: Option<Sender<SystemTime>>,
+    started_at: SystemTime,
+    capturing_since: Option<Instant>,
+}
+
+#[cfg(target_os = "windows")]
+impl RecordingStart {
+    /// A window that never draws sends no frame, which must not keep the controls waiting.
+    const MAX_WAIT: Duration = Duration::from_secs(1);
+
+    fn new(started_tx: Sender<SystemTime>) -> Self {
+        Self {
+            started_tx: Some(started_tx),
+            started_at: SystemTime::now(),
+            capturing_since: None,
+        }
+    }
+
+    /// Call once per round of the recording loop. Only the first frame matters.
+    fn update(&mut self, has_video: bool) {
+        let capturing_since = *self.capturing_since.get_or_insert_with(Instant::now);
+        if !has_video && capturing_since.elapsed() < Self::MAX_WAIT {
+            return;
+        }
+        if let Some(started_tx) = self.started_tx.take() {
+            self.started_at = SystemTime::now();
+            let _ = started_tx.send(self.started_at);
+        }
     }
 }
 
 #[cfg(target_os = "windows")]
 fn run_native_recording_thread(
     mut options: RecordingOptions,
-    started_at: SystemTime,
     output_path: std::path::PathBuf,
     stop_rx: Receiver<()>,
+    mut start: RecordingStart,
 ) -> Result<RecordingArtifact, CaptureError> {
     // The microphone is on by default, which must not stop a PC without one from recording. One
     // that is there but fails still reports its error, so that nobody loses their voice unnoticed.
-    trace("thread");
     options.mic_enabled = options.mic_enabled && super::native_audio_backend::has_microphone();
 
     if let Some(monitors) = desktop_composite_monitors(&options)? {
         return run_multi_monitor_native_recording_thread(
             options,
-            started_at,
             output_path,
             stop_rx,
+            start,
             monitors,
         );
     }
 
-    trace("mic known");
     let capture_target = capture_item_target(&options)?;
     let foundation = build_runtime_foundation_objects(&capture_target)?;
     let item_size = foundation.capture_item.Size().map_err(map_windows_error)?;
@@ -936,17 +964,10 @@ fn run_native_recording_thread(
         item_size.Width.max(1) as u32,
         item_size.Height.max(1) as u32,
     );
-    trace("capture ready");
-    let available_audio_inputs = if options.mic_enabled || std::env::var_os("RS_LEAN").is_none() {
-        crate::list_audio_inputs()
-    } else {
-        Vec::new()
-    };
-    trace("audio listed");
     let mut microphone_worker = if options.mic_enabled {
         match super::native_audio_backend::start_microphone_worker_for_input(
             &options.audio_input_id,
-            &available_audio_inputs,
+            &crate::list_audio_inputs(),
         ) {
             Ok(worker) => Some(worker),
             Err(error) => {
@@ -1000,7 +1021,6 @@ fn run_native_recording_thread(
             return Err(error);
         }
     };
-    trace("writer ready");
     let mut first_sample_time_100ns = None;
     let mut microphone_queue = VecDeque::new();
     let mut loopback_queue = VecDeque::new();
@@ -1028,9 +1048,6 @@ fn run_native_recording_thread(
                     );
                     let _ = frame.Close();
                     frame_result?;
-                    if !video_samples_written {
-                        trace("first frame");
-                    }
                     video_samples_written = true;
                 }
 
@@ -1044,13 +1061,13 @@ fn run_native_recording_thread(
                     &mut audio_samples_written,
                     &mut video_samples_written,
                 )?;
+                start.update(video_samples_written);
 
                 thread::sleep(Duration::from_millis(16));
             }
 
             Ok(())
         });
-    trace("stop seen");
 
     flush_pending_audio_packets(
         &options,
@@ -1082,12 +1099,9 @@ fn run_native_recording_thread(
         selected_audio_foundation.as_ref(),
         audio_samples_written,
     )?;
-    trace("audio done");
     shutdown_runtime_foundation(foundation);
-    trace("capture closed");
     let finalize_result =
         super::native_encoder_backend::finalize_sink_writer_recording(writer_foundation);
-    trace("finalized");
 
     if let Err(error) = recording_result {
         let _ = microphone_stop_result;
@@ -1100,15 +1114,15 @@ fn run_native_recording_thread(
     loopback_stop_result?;
 
     finalize_result?;
-    build_recording_artifact(&output_path, started_at, SystemTime::now())
+    build_recording_artifact(&output_path, start.started_at, SystemTime::now())
 }
 
 #[cfg(target_os = "windows")]
 fn run_multi_monitor_native_recording_thread(
     options: RecordingOptions,
-    started_at: SystemTime,
     output_path: std::path::PathBuf,
     stop_rx: Receiver<()>,
+    mut start: RecordingStart,
     monitors: Vec<MonitorDescriptor>,
 ) -> Result<RecordingArtifact, CaptureError> {
     let mut foundation = build_desktop_runtime_foundation_objects(&monitors)?;
@@ -1117,11 +1131,10 @@ fn run_multi_monitor_native_recording_thread(
         foundation.composite_width,
         foundation.composite_height,
     );
-    let available_audio_inputs = crate::list_audio_inputs();
     let mut microphone_worker = if options.mic_enabled {
         match super::native_audio_backend::start_microphone_worker_for_input(
             &options.audio_input_id,
-            &available_audio_inputs,
+            &crate::list_audio_inputs(),
         ) {
             Ok(worker) => Some(worker),
             Err(error) => {
@@ -1208,6 +1221,7 @@ fn run_multi_monitor_native_recording_thread(
                 &mut audio_samples_written,
                 &mut video_samples_written,
             )?;
+            start.update(video_samples_written);
 
             thread::sleep(Duration::from_millis(16));
         }
@@ -1259,7 +1273,7 @@ fn run_multi_monitor_native_recording_thread(
     microphone_stop_result?;
     loopback_stop_result?;
     finalize_result?;
-    build_recording_artifact(&output_path, started_at, SystemTime::now())
+    build_recording_artifact(&output_path, start.started_at, SystemTime::now())
 }
 
 #[cfg(target_os = "windows")]
@@ -1845,30 +1859,21 @@ fn flush_pending_audio_packets(
     match (options.mic_enabled, options.system_audio_enabled) {
         (true, true) => {
             while let Some(packet) = try_mix_audio_packets(microphone_queue, loopback_queue)? {
-                ensure_video_stream_seeded_for_audio(
-                    writer_foundation,
-                    video_samples_written,
-                )?;
+                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
                 super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
                 *audio_samples_written = true;
             }
         }
         (true, false) => {
             while let Some(packet) = microphone_queue.pop_front() {
-                ensure_video_stream_seeded_for_audio(
-                    writer_foundation,
-                    video_samples_written,
-                )?;
+                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
                 super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
                 *audio_samples_written = true;
             }
         }
         (false, true) => {
             while let Some(packet) = loopback_queue.pop_front() {
-                ensure_video_stream_seeded_for_audio(
-                    writer_foundation,
-                    video_samples_written,
-                )?;
+                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
                 super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
                 *audio_samples_written = true;
             }
@@ -2209,7 +2214,7 @@ fn capture_item_target(options: &RecordingOptions) -> Result<CaptureItemTarget, 
     }
 
     if let Some(window_id) = target_id.strip_prefix(WINDOW_TARGET_PREFIX) {
-        let window = query_windows()?
+        let window = list_open_windows()?
             .into_iter()
             .find(|item| item.id.to_string() == window_id)
             .ok_or_else(|| {
@@ -2416,74 +2421,6 @@ fn display_ordinal(device_name: &str) -> Option<usize> {
 
     let number = digits.parse::<usize>().ok()?;
     number.checked_sub(1)
-}
-
-fn query_windows() -> Result<Vec<WindowDescriptor>, CaptureError> {
-    parse_json_command(
-        r#"$signature = @"
-using System;
-using System.Runtime.InteropServices;
-public static class NativeWin {
-  [StructLayout(LayoutKind.Sequential)]
-  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-  [DllImport("user32.dll")]
-  public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-}
-"@;
-Add-Type $signature;
-Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object {
-  $rect = New-Object NativeWin+RECT
-  if ([NativeWin]::GetWindowRect($_.MainWindowHandle, [ref]$rect)) {
-    $width = $rect.Right - $rect.Left
-    $height = $rect.Bottom - $rect.Top
-    if ($width -gt 240 -and $height -gt 160 -and $_.MainWindowTitle -notlike 'Record Screen*') {
-      [PSCustomObject]@{
-        id = $_.MainWindowHandle.ToInt64()
-        title = $_.MainWindowTitle
-        processName = $_.ProcessName
-        x = $rect.Left
-        y = $rect.Top
-        width = $width
-        height = $height
-      }
-    }
-  }
-} | ConvertTo-Json -Compress"#,
-    )
-}
-
-fn parse_json_command<T>(script: &str) -> Result<Vec<T>, CaptureError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    let output = crate::powershell(script)
-        .output()
-        .map_err(|error| CaptureError::BackendUnavailable(error.to_string()))?;
-
-    if !output.status.success() {
-        return Err(CaptureError::BackendUnavailable(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ));
-    }
-
-    parse_json_array_or_single(&output.stdout)
-        .map_err(|error| CaptureError::BackendUnavailable(error.to_string()))
-}
-
-fn parse_json_array_or_single<T>(bytes: &[u8]) -> Result<Vec<T>, serde_json::Error>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    if bytes.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let value: serde_json::Value = serde_json::from_slice(bytes)?;
-    match value {
-        serde_json::Value::Array(_) => serde_json::from_value(value),
-        serde_json::Value::Null => Ok(Vec::new()),
-        other => serde_json::from_value(other).map(|item| vec![item]),
-    }
 }
 
 #[cfg(test)]

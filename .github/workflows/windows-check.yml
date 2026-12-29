@@ -26,6 +26,33 @@ jobs:
           name: setup
           path: target/release/bundle/nsis/*.exe
 
+  unit:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compare the window lists
+        shell: powershell
+        run: |
+          $out = "windows-check-results/unit"; New-Item -ItemType Directory -Force $out | Out-Null
+          cargo test -p capture-windows --lib *>&1 | ForEach-Object { "$_" } | Select-Object -Last 40 | Set-Content "$out/results.txt" -Encoding UTF8
+          cargo test -p capture-windows --test targets --no-run
+          Start-Process notepad; Start-Process mspaint -ErrorAction SilentlyContinue; Start-Process explorer C:\; Start-Process msedge "about:blank" -ErrorAction SilentlyContinue; Start-Process taskmgr -ErrorAction SilentlyContinue; Start-Sleep 12
+          cargo test -p capture-windows --test targets -- --nocapture *>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match "^(NEW|INPUT|targets|test )" } | Add-Content "$out/results.txt" -Encoding UTF8
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class N { [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Ri, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); }'
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | ForEach-Object { $r = New-Object N+R; if ([N]::GetWindowRect($_.MainWindowHandle, [ref]$r)) { "OLD window:$($_.MainWindowHandle) | $($_.MainWindowTitle) | $($_.ProcessName) $($r.Ri - $r.L) x $($r.B - $r.T)" } } | Add-Content "$out/results.txt" -Encoding UTF8
+          exit 0
+      - name: Commit the results
+        if: always()
+        shell: bash
+        run: |
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -f windows-check-results/unit
+          git commit -m "test: results of unit"
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do git pull --rebase origin windows-check && git push origin HEAD:windows-check && break; sleep $((RANDOM % 8 + 2)); done
+
   try:
     needs: build
     runs-on: windows-latest
@@ -33,22 +60,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [fixed-1, fixed-2, fixed-3, before-1, before-2, before-3, lean-1, lean-2, lean-3]
+        run: [new-1, new-2, new-3, old-1, old-2, sound-new, sound-old, full-new]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with:
           name: setup
           path: setup
+      - name: Install a virtual sound card
+        if: startsWith(matrix.run, 'sound')
+        shell: powershell
+        run: |
+          $ProgressPreference = "SilentlyContinue"; $d = "$env:TEMP\vb"
+          Invoke-WebRequest -UseBasicParsing https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip -OutFile "$d.zip"; Expand-Archive "$d.zip" $d
+          Get-ChildItem $d -Filter *.cat | ForEach-Object { $c = (Get-AuthenticodeSignature $_.FullName).SignerCertificate; if ($c) { $s = New-Object Security.Cryptography.X509Certificates.X509Store "TrustedPublisher", "LocalMachine"; $s.Open("ReadWrite"); $s.Add($c); $s.Close() } }
+          $p = Start-Process "$d\VBCABLE_Setup_x64.exe" "-i -h" -PassThru; $p.WaitForExit(60000) | Out-Null
+          Start-Service AudioEndpointBuilder, Audiosrv; Start-Sleep 5; Get-PnpDevice -Class AudioEndpoint -Status OK
       - name: Try the installed app
         shell: powershell
         timeout-minutes: 16
         run: |
           $ProgressPreference = "SilentlyContinue"
           $setup = (Get-ChildItem setup/*.exe | Select-Object -First 1).FullName
-          if ("${{ matrix.run }}" -like "before*") { $env:RS_BEFORE = "1" }
-          if ("${{ matrix.run }}" -like "lean*") { $env:RS_LEAN = "1" }
-          ./scripts/record-stress.ps1 -Setup $setup -Out windows-check-results/${{ matrix.run }} -Repeat 24
+          if ("${{ matrix.run }}" -like "*old*") {
+            $setup = "$env:TEMP\old.exe"
+            Invoke-WebRequest -UseBasicParsing https://github.com/faker6996/record-screen/releases/download/v0.1.45/Record.Screen_0.1.45_x64-setup.exe -OutFile $setup
+          }
+          $script = if ("${{ matrix.run }}" -like "sound*") { "record-sound" } elseif ("${{ matrix.run }}" -like "full*") { "windows-check" } else { "record-stress" }
+          & "./scripts/$script.ps1" -Setup $setup -Out windows-check-results/${{ matrix.run }} -Repeat 6
       # The results go onto this branch because artifacts need a login to download.
       - name: Commit the results
         if: always()

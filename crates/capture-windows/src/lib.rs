@@ -8,6 +8,8 @@ pub mod native_audio_backend;
 pub mod native_capture_backend;
 #[cfg(target_os = "windows")]
 pub mod native_encoder_backend;
+#[cfg(target_os = "windows")]
+mod open_windows;
 
 #[cfg(target_os = "windows")]
 pub use com_lifetime::keep_com_running;

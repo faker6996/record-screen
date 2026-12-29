@@ -80,21 +80,36 @@ function Install($file) {
 function Section($t) { Say "`n== $t" }
 
 
-$trace = "$env:TEMP\rec-trace.txt"; $log2 = "$env:APPDATA\record-screen\runtime.log"
+# The length of a video in seconds, read from its header.
+function Mp4Seconds($file) {
+  $b = [IO.File]::ReadAllBytes($file); $i = [Text.Encoding]::GetEncoding(28591).GetString($b).LastIndexOf('mvhd', [StringComparison]::Ordinal); if ($i -lt 0) { return 0 }
+  $num = { param($at, $n) $v = [uint64]0; foreach ($k in 0..($n - 1)) { $v = $v * 256 + $b[$at + $k] }; $v }
+  if ($b[$i + 4] -eq 1) { (& $num ($i + 28) 8) / (& $num ($i + 24) 4) } else { (& $num ($i + 20) 4) / (& $num ($i + 16) 4) }
+}
+$log2 = "$env:APPDATA\record-screen\runtime.log"
+function Finals { @(Select-String -Path $log2 -Pattern 'recording finalized|recording finalize failed|recording startup failed|before any media').Count }
+# Records for a few seconds and says how much of that time the video lacks.
+function Rec($name, $dir, $sec = 5) {
+  $f = Finals; $old = @(Get-ChildItem $dir -File -ErrorAction SilentlyContinue).Count; $clock2 = [Diagnostics.Stopwatch]::StartNew()
+  [U]::Keys($CTRL, $SHIFT, $keyR); $t0 = $clock2.ElapsedMilliseconds; Start-Sleep $sec; [U]::Keys($CTRL, $SHIFT, $keyR); $t1 = $clock2.ElapsedMilliseconds
+  $ok = Await { (Finals) -gt $f } 25; Start-Sleep -Milliseconds 300
+  $v = Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+  $len = if ($v -and $v.Length) { Mp4Seconds $v.FullName } else { 0 }
+  Say ("rec {0}: asked {1:n2}s video {2:n2}s missing {3:n2}s bytes {4} finalized {5}" -f $name, (($t1 - $t0) / 1000), $len, (($t1 - $t0) / 1000 - $len), $v.Length, [bool]$ok); $v
+}
+
 $exe = Install $Setup; Start-Process $exe; Await { Launcher } 30 | Out-Null; Start-Sleep 7; [U]::Drag(725, 490, 725, 490); Start-Sleep 3; StopApp
 Say "config: $((Get-Content $cfg -Raw -Encoding UTF8 | ConvertFrom-Json).welcomeCompleted)"
-$stuck = 0
+
+# Something that always moves, so that the end of the video does not depend on the picture.
+$anim = Start-Process powershell -PassThru -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-Command', "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; `$f = New-Object Windows.Forms.Form; `$f.Text = 'Moving'; `$f.StartPosition = 'Manual'; `$f.Location = '20,300'; `$f.Size = '420,320'; `$f.TopMost = `$true; `$t = New-Object Windows.Forms.Timer; `$t.Interval = 40; `$n = 0; `$t.Add_Tick({ `$script:n++; `$f.BackColor = [Drawing.Color]::FromArgb((`$script:n * 7) % 255, 90, 160) }); `$t.Start(); [Windows.Forms.Application]::Run(`$f)"
+$w = Await { [U]::Windows() | Where-Object { $_.Title -eq 'Moving' } } 20; Say "moving window: $($w.H)"
 foreach ($i in 1..$Repeat) {
-  StopApp; Remove-Item $trace -ErrorAction SilentlyContinue; $dir = "$env:USERPROFILE\Videos\s$i"; SetCfg @{ micEnabled = [bool]($i % 2); outputDirectory = $dir }
-  Start-Process $exe '--background'; Start-Sleep 5
-  $t0 = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); [U]::Keys($CTRL, $SHIFT, $keyR); Start-Sleep 6; $t1 = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); [U]::Keys($CTRL, $SHIFT, $keyR)
-  $done = Await { (Test-Path $trace) -and ((Get-Content $trace) -match 'finalized') } 15; $late = ''
-  if (-not $done) {
-    $stuck++; Snap "stuck-$i"; $late = "STUCK procs: " + ((Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'powershell|record-screen|WmiPrvSE' } | ForEach-Object { "$($_.Name)<$($_.ParentProcessId) cpu $([int]($_.KernelModeTime/1e4 + $_.UserModeTime/1e4))ms" }) -join ', ')
-    $done = Await { (Test-Path $trace) -and ((Get-Content $trace) -match 'finalized') } 45; $late += " | later: $([bool]$done)"
+  foreach ($kind in 'desktop', 'window') {
+    StopApp; $dir = "$env:USERPROFILE\Videos\$kind$i"
+    SetCfg @{ micEnabled = $true; outputDirectory = $dir; captureTargetId = $(if ($kind -eq 'window') { "window:$([int64]$w.H)" } else { 'full-desktop' }) }
+    Start-Process $exe '--background'; Start-Sleep 5
+    Rec "$kind-first" $dir | Out-Null; if ($i -eq 1) { Snap "after-$kind" }; Start-Sleep 1; Rec "$kind-second" $dir | Out-Null
   }
-  $steps = if (Test-Path $trace) { (Get-Content $trace | ForEach-Object { $n, $s = $_ -split ' ', 2; "$s +$([long]$n - $t0)" }) -join ', ' } else { 'no trace' }
-  Start-Sleep -Milliseconds 700; $size = (Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Select-Object -First 1).Length
-  Say "rec $i mic $([bool]($i % 2)) stop +$($t1 - $t0) bytes $size : $steps $late"
 }
-Say "stuck $stuck of $Repeat"
+Get-Content $log2 | Select-String 'ERROR' | Select-Object -First 8 | ForEach-Object { Say $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) }

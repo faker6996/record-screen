@@ -39,9 +39,7 @@ fn return_freed_memory() {
 
 fn main() {
     #[cfg(target_os = "windows")]
-    if std::env::var_os("RS_BEFORE").is_none() {
-        capture_windows::keep_com_running();
-    }
+    capture_windows::keep_com_running();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     return_freed_memory();
     #[cfg(target_os = "linux")]
