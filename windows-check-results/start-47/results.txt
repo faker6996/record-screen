@@ -1,0 +1,8 @@
+﻿
+config: True
+start 1 press 9200 hud 9704 stop 13282 ready_ms 828
+start 2 press 43132 hud 43777 stop 47219 ready_ms 192
+start 3 press 76941 hud 77475 stop 81006 ready_ms 151
+start 4 press 110732 hud 111452 stop 114803 ready_ms 173
+start 5 press 144497 hud 145055 stop 148570 ready_ms 154
+start 6 press 178263 hud 178813 stop 182344 ready_ms 162
