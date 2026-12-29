@@ -2557,6 +2557,7 @@ mod tests {
 
     #[test]
     fn custom_region_is_supported_by_native_policy() {
+        crate::keep_com_running();
         let options = recording_options(CUSTOM_REGION_TARGET_ID);
         assert!(
             native_recording_unsupported_reason(&options).is_none(),

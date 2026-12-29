@@ -133,6 +133,7 @@ public static class D {
 }
 "@
 [D]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
+$exe = Install $Setup; Start-Process $exe; Await { Launcher } 30 | Out-Null; Start-Sleep 7; [U]::Drag(725, 490, 725, 490); Start-Sleep 3; StopApp; Ok 'settings saved' (Test-Path $cfg)
 Say "mode: $([D]::Mode(1920, 1080))"; Start-Sleep 3; Say "scale: $([D]::Scale($Repeat))"; Start-Sleep 3
 $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $probe = [U]::Windows() | Where-Object { $_.Class -eq 'Progman' } | Select-Object -First 1
 $screen = New-Object Drawing.Rectangle 0, 0, $probe.R.R, $probe.R.B; Say "screen: $($screen.Width)x$($screen.Height)"
@@ -148,7 +149,6 @@ for (`$y = 0; `$y -lt `$h; `$y += 8) { for (`$x = 0; `$x -lt `$w; `$x += 8) { `$
 [Windows.Forms.Application]::Run(`$f)
 "@
 [IO.File]::WriteAllText("$env:TEMP\map.ps1", $paint)
-$exe = Install $Setup; Start-Process $exe; Await { Launcher } 30 | Out-Null; Start-Sleep 6; StopApp
 $dir = "$env:USERPROFILE\Videos\region"; SetCfg @{ welcomeCompleted = $true; micEnabled = $false; systemAudioEnabled = $false; outputDirectory = $dir }
 Start-Process powershell "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File $env:TEMP\map.ps1"; Await { [U]::Windows() | Where-Object Title -eq 'map' } 40 | Out-Null; Start-Sleep 2; Snap 'map'
 $scale = 1000 + 250 * $Repeat
@@ -161,7 +161,7 @@ StopApp; SetCfg @{ captureTargetId = 'full-desktop' }; Start-Process $exe '--bac
 [U]::Keys($CTRL, $SHIFT, $TWO); Ok 'overlay opens' ([bool](Await { Overlay } 15)); Start-Sleep 1; [U]::Drag(300, 200, 700, 500); Start-Sleep 1; Snap 'selected'
 $b = Grab; $at = [D]::Find($b, 0xD92D33); $b.Dispose(); Say "record button at $($at -join ' ')"
 if ($at[2] -gt 200) {
-  [U]::Drag($at[0], $at[1], $at[0], $at[1]); Start-Sleep 4; Snap 'recording'; $f = Finals; [U]::Keys($CTRL, $SHIFT, $keyR); Await { (Finals) -gt $f } 20 | Out-Null; Start-Sleep 1
+  [U]::Drag($at[0], $at[1], $at[0], $at[1]); Start-Sleep 4; Snap 'recording'; $h = [U]::Windows() | Where-Object Title -eq 'Record Screen HUD' | Select-Object -First 1; Say "controls: $($h.R.R - $h.R.L)x$($h.R.B - $h.R.T) at $($h.R.L),$($h.R.T)"; $f = Finals; [U]::Keys($CTRL, $SHIFT, $keyR); Await { (Finals) -gt $f } 20 | Out-Null; Start-Sleep 1
   Keep 'button' (Get-ChildItem $dir -File | Sort-Object LastWriteTime | Select-Object -Last 1); Start-Sleep 1
   [U]::Keys($CTRL, $SHIFT, $TWO); Await { Overlay } 15 | Out-Null; Start-Sleep 1; [U]::Drag(300, 200, 700, 500); Start-Sleep 1; Keep 'shortcut' (Rec 'shortcut' $dir 4)
 }

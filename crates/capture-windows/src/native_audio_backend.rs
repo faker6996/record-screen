@@ -1279,6 +1279,10 @@ mod tests {
         let report = WindowsAudioEndpointReport {
             default_capture_id: None,
             default_render_id: Some("unplugged".to_string()),
+            render_endpoints: vec![
+                endpoint("speakers", "Speakers (Realtek Audio)"),
+                endpoint("monitor", "DELL (HDMI Audio)"),
+            ],
             ..report()
         };
         assert_eq!(
@@ -1349,6 +1353,7 @@ mod tests {
 
     #[test]
     fn builds_start_plan_from_discovered_inputs() {
+        crate::keep_com_running(); // Another test may be using the capture library.
         let report = report();
         let runtime_plan = build_runtime_plan(&report);
         let route_plan = build_route_plan(&runtime_plan);

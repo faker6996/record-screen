@@ -35,13 +35,15 @@ Ghi nhận ngày 2026-12-28, cập nhật ngày 2026-12-29.
 | Chưa cắt được đầu, cuối video và chưa xuất GIF | Người dùng phải mở phần mềm khác | Thêm vào trang Recent; cắt không mã hoá lại nếu cắt đúng khung chính |
 | Giao diện chỉ có tiếng Anh | Chữ viết thẳng trong các component | Gom chữ vào một chỗ rồi thêm tiếng Việt |
 | Chưa chọn được vùng qua nhiều màn hình trên Windows, macOS và Wayland | `desktop_span::is_supported` chỉ trả về `true` trên X11 | Windows: thử một cửa sổ phủ màn hình ảo. macOS: mỗi màn hình là một Space riêng, cần cách khác |
+| Khi quay vùng chọn từ lớp phủ chụp ảnh, không có khung báo đang quay phần nào | Bản xem trước vùng bị ẩn khi bắt đầu quay để không lọt vào video | Vẽ khung ngay bên ngoài vùng quay |
+| Chưa quay được vùng chọn trên Wayland | XWayland không thấy cửa sổ khác; portal chỉ cho chọn màn hình hoặc cửa sổ. Nút Record bị ẩn | Quay cả màn hình qua portal rồi cắt vùng bằng `videocrop` |
 | Khung chọn vùng quay che đen màn hình khi tắt compositor (X11) | Cửa sổ trong suốt cần compositor; phần chụp ảnh không bị vì vẽ trên ảnh đã chụp | Vẽ khung chọn trên ảnh chụp sẵn như phần chụp ảnh |
 | Danh sách cửa sổ khó phân biệt khi trùng tên | Danh sách chỉ có tiêu đề; ô Window tự chọn mục đầu tiên | Thêm tên ứng dụng, ưu tiên cửa sổ dùng gần nhất |
 
 ## Chưa kiểm chứng trên máy thật
 
 - Wayland (qua portal): quay. Chụp đã thử trên GNOME 50.
-- macOS: chụp màn hình; giao diện mới.
+- macOS: chụp màn hình; giao diện mới; quay vùng chọn từ lớp phủ chụp ảnh.
 - Windows: tiếng micro và tiếng hệ thống, nhiều màn hình, màn hình phóng to. Phần còn lại CI thử trên máy Windows thật bằng `scripts/windows-check.ps1`.
 - Hai màn hình vật lý (mới thử bằng giả lập).
 - Bộ gõ tiếng Việt trong ô chữ của phần chú thích ảnh.

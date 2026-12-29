@@ -1066,18 +1066,11 @@ fn present_hud(app: &AppHandle) -> Result<(), String> {
         window
             .set_size_constraints(hud_size_constraints())
             .map_err(|error| error.to_string())?;
-        #[cfg(target_os = "macos")]
+        // Physical pixels would cut the stop button off on a scaled screen.
         window
             .set_size(Size::Logical(tauri::LogicalSize::new(
                 f64::from(HUD_DEFAULT_WIDTH),
                 f64::from(HUD_DEFAULT_HEIGHT),
-            )))
-            .map_err(|error| error.to_string())?;
-        #[cfg(not(target_os = "macos"))]
-        window
-            .set_size(Size::Physical(PhysicalSize::new(
-                HUD_DEFAULT_WIDTH,
-                HUD_DEFAULT_HEIGHT,
             )))
             .map_err(|error| error.to_string())?;
         if should_reposition {
