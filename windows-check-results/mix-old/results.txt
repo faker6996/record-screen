@@ -1,0 +1,17 @@
+﻿
+sound devices: CABLE Output (VB-Audio Virtual Cable) <SWD\MMDEVAPI\{0.0.1.00000000}.{1ECC0406-120D-43AF-AC1E-79B2B7A9B488}> ; Speakers (VB-Audio Virtual Cable) <SWD\MMDEVAPI\{0.0.0.00000000}.{0012A7BA-31DE-4BF4-9C8D-881C45C44613}>
+format {0.0.1.00000000}.{1ecc0406-120d-43af-ac1e-79b2b7a9b488} 44100 Hz, 2 ch, 32 bit
+format {0.0.0.00000000}.{0012a7ba-31de-4bf4-9c8d-881c45c44613} 48000 Hz, 2 ch, 32 bit
+config: True
+mic: asked 16.18 s, video 12.83 s, bytes 3657346
+system: asked 16.16 s, video 9.60 s, bytes 2617837
+both: asked 16.23 s, video 0.00 s, bytes 0
+{0.0.1.00000000}.{1ecc0406-120d-43af-ac1e-79b2b7a9b488} set 0
+{0.0.0.00000000}.{0012a7ba-31de-4bf4-9c8d-881c45c44613} set 0
+format {0.0.1.00000000}.{1ecc0406-120d-43af-ac1e-79b2b7a9b488} 44100 Hz, 2 ch, 32 bit
+format {0.0.0.00000000}.{0012a7ba-31de-4bf4-9c8d-881c45c44613} 96000 Hz, 2 ch, 32 bit
+formats: asked 16.27 s, video 0.00 s, bytes 0
+[1798514535] ERROR: recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798514550] ERROR: recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798514587] ERROR: recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
+[1798514601] ERROR: recording backend is unavailable: Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats.
