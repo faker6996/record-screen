@@ -12,10 +12,11 @@ jobs:
   build:
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: setup46
-            ref: b10e5d0
+            ref: b10e5d05be4b785986fb13dcf33297f65e73f37b
           - name: setup
             ref: windows-check
     steps:
