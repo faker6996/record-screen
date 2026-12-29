@@ -1,0 +1,8 @@
+﻿
+sound devices: CABLE Output (VB-Audio Virtual Cable) ; Speakers (VB-Audio Virtual Cable)
+  30.7s PASS no launcher yet 
+  31.5s PASS the launcher opens and says why 
+  36.7s PASS no controls left behind 
+  36.7s PASS the log names the microphone 
+[1798512848] ERROR: recording startup failed after 334 ms | target_id=full-desktop | output=C:\Users\runneradmin\Videos\blocked\recording-1798512847.mp4 | error=recording backend is unavailable: Windows WASAPI microphone worker could not start: Windows is blocking the microphone for desktop apps.
+[1798512848] ERROR: recording backend is unavailable: Windows WASAPI microphone worker could not start: Windows is blocking the microphone for desktop apps.
