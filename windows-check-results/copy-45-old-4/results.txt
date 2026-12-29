@@ -1,0 +1,8 @@
+﻿
+config: True
+copy 1 changed 6744 image 6744 gone 6744 held 0 cpu 4
+copy 2 changed 5014 image 5020 gone 5020 held 0 cpu 25
+copy 3 changed 6030 image 6030 gone 6030 held 0 cpu 0
+copy 4 changed 5013 image 5013 gone 5021 held 0 cpu 2
+copy 5 changed 5021 image 5021 gone 5021 held 0 cpu 0
+copy 6 changed 6016 image 6016 gone 6016 held 0 cpu 4
