@@ -1,0 +1,148 @@
+﻿
+Windows 10.0.26100.0, screen 1024x768
+C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent[CASCADIA_HOSTING_WINDOW_CLASS] -32000,-32000,-31840,-31972 ; Program Manager[Progman] 0,0,1024,768
+
+== First start
+   5.9s PASS installs C:\Users\runneradmin\AppData\Local\Record Screen\record-screen-desktop.exe
+  12.2s PASS launcher opens 
+  19.2s PASS no console window 
+Record Screen[Tauri Window] 0,0,1044,788 ; com.tranvanbach.recordscreen-siw[com.tranvanbach.recordscreen-sic] 0,0,16,16 ; C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent[CASCADIA_HOSTING_WINDOW_CLASS] -32000,-32000,-31840,-31972 ; Program Manager[Progman] 0,0,1024,768
+web processes with the launcher open: 7
+  24.9s PASS dialog saved 
+  24.9s PASS starts at login "C:\Users\runneradmin\AppData\Local\Record Screen\record-screen-desktop.exe" --background
+
+== Background start, as at login
+  35.0s PASS no console window 
+  35.1s PASS no web processes in the background app uses 17 MB
+  35.1s PASS no app window 
+  35.1s PASS running 
+
+== Screenshot with Ctrl+Shift+2
+  35.8s PASS overlay opens 637 ms
+  36.9s PASS overlay covers the screen 0,0,1024,768
+  36.9s PASS overlay has the focus Record Screen Screenshot
+  40.4s PASS closes after copying 
+  40.5s PASS image on the clipboard 400x300
+  40.6s PASS pixels match the screen 0 of 475 differ
+  43.3s PASS one Esc closes 
+
+== Save, with a Vietnamese folder name
+  56.3s PASS Ctrl+S saves C:\Users\runneradmin\Pictures\Ảnh màn hình\screenshot-1798517507.png
+  66.0s PASS save dialog opens 
+  66.0s PASS save dialog has the focus Save screenshot as
+  70.2s PASS Save as writes to that folder screenshot-1798517507.png | screenshot-1798517512.png
+  70.2s PASS editor closes 
+  70.2s PASS no console window 
+
+== Recording, microphone setting True (this machine has no sound devices)
+  80.0s PASS controls appear 
+  94.0s PASS video written recording-1798517532.mp4 1260234
+  94.0s PASS recording starts soon 0.83 s
+  94.0s PASS nothing missing after the start 6.70 of 6.91 s
+  94.1s PASS no console window 
+
+== Recording, microphone setting False (this machine has no sound devices)
+ 103.6s PASS controls appear 
+ 117.6s PASS video written recording-1798517556.mp4 1433360
+ 117.6s PASS recording starts soon 0.15 s
+ 117.6s PASS nothing missing after the start 7.10 of 7.30 s
+ 117.6s PASS no console window 
+
+== Recording a region from the screenshot
+ 134.2s PASS the frozen screen is gone 
+ 139.4s PASS the video has the size of the region 400x300
+ 139.4s PASS the launcher still records the desktop 
+
+== Opening it again
+ 139.7s PASS launcher opens, one instance 
+ 143.8s PASS Alt+F4 hides the launcher, the app stays 
+ 179.9s PASS web processes end after a while 
+ 179.9s PASS the app still runs 
+ 180.4s PASS launcher opens again 
+
+== Starting it 6 times each way
+ 204.9s PASS launcher opens every time ms: 562 566 555 592 564 563
+ 251.3s PASS overlay opens every time ms: 629 633 643 673 656 682
+ 251.5s PASS the app never crashed 
+
+== Uninstall
+ 260.5s PASS app removed 
+ 260.5s PASS login entry removed 
+
+== App log
+[1798517459] INFO: Record Screen 0.1.46 launched
+[1798517459] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517480] INFO: Record Screen 0.1.46 launched
+[1798517480] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517488] INFO: screenshot overlays created | windows=1 | capture_ms=31 | total_ms=31
+[1798517491] INFO: screenshot copied | size=400x300
+[1798517493] INFO: screenshot overlays created | windows=1 | capture_ms=41 | total_ms=42
+[1798517498] INFO: Record Screen 0.1.46 launched
+[1798517498] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517504] INFO: screenshot overlays created | windows=1 | capture_ms=25 | total_ms=25
+[1798517507] INFO: screenshot saved | output=C:\Users\runneradmin\Pictures\Ảnh màn hình\screenshot-1798517507.png
+[1798517509] INFO: screenshot overlays created | windows=1 | capture_ms=27 | total_ms=27
+[1798517521] INFO: screenshot saved | output=C:\Users\runneradmin\Pictures\Ảnh màn hình\screenshot-1798517512.png
+[1798517525] INFO: Record Screen 0.1.46 launched
+[1798517525] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517532] INFO: recording startup requested | target_id=full-desktop | audio_input_id=default | output=C:\Users\runneradmin\Videos\rec-True\recording-1798517532.mp4 | quality=1080p / 30 fps | mic_enabled=true | system_audio_enabled=false | capture_start_plan=skipped | capture_execution_plan=skipped | audio_start_plan=skipped | encoder_output_plan=skipped
+[1798517533] INFO: hud show requested | repositioned=true
+[1798517533] INFO: hud shown | repositioned=true
+[1798517533] INFO: recording started | target=Full desktop | output=C:\Users\runneradmin\Videos\rec-True\recording-1798517532.mp4 | encoder=Windows Media Foundation H.264 | capture_backend=Windows Graphics Capture | audio_backend=Windows WASAPI | encoder_backend=Windows Media Foundation | can_pause=false | pause_note=Windows native capture does not support pause/resume yet. | capture_note=Capture 
+[1798517540] INFO: recording stop requested | reason=toggle
+[1798517540] INFO: recording finalized | output=C:\Users\runneradmin\Videos\rec-True\recording-1798517532.mp4 | bytes=1260234 | duration_secs=7 | finalize_ms=342
+[1798517540] INFO: hud hidden
+[1798517549] INFO: Record Screen 0.1.46 launched
+[1798517549] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517556] INFO: recording startup requested | target_id=full-desktop | audio_input_id=default | output=C:\Users\runneradmin\Videos\rec-False\recording-1798517556.mp4 | quality=1080p / 30 fps | mic_enabled=false | system_audio_enabled=false | capture_start_plan=skipped | capture_execution_plan=skipped | audio_start_plan=skipped | encoder_output_plan=skipped
+[1798517556] INFO: recording started | target=Full desktop | output=C:\Users\runneradmin\Videos\rec-False\recording-1798517556.mp4 | encoder=Windows Media Foundation H.264 | capture_backend=Windows Graphics Capture | audio_backend=Windows WASAPI | encoder_backend=Windows Media Foundation | can_pause=false | pause_note=Windows native capture does not support pause/resume yet. | capture_note=Capture
+[1798517556] [INFO1798517556: ] hud show requested | repositioned=trueINFO
+: hud show requested | repositioned=true
+[1798517556] INFO: hud shown | repositioned=true
+[1798517556] INFO: hud shown | repositioned=true
+[1798517563] INFO: recording stop requested | reason=toggle
+[1798517563] INFO: recording finalized | output=C:\Users\runneradmin\Videos\rec-False\recording-1798517556.mp4 | bytes=1433360 | duration_secs=7 | finalize_ms=321
+[1798517563] INFO: hud hidden
+[1798517572] INFO: Record Screen 0.1.46 launched
+[1798517572] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517578] INFO: screenshot overlays created | windows=1 | capture_ms=26 | total_ms=26
+[1798517582] INFO: recording startup requested | target_id=region:custom | audio_input_id=default | output=C:\Users\runneradmin\Videos\rec-region\recording-1798517582.mp4 | quality=1080p / 30 fps | mic_enabled=false | system_audio_enabled=false | capture_start_plan=skipped | capture_execution_plan=skipped | audio_start_plan=skipped | encoder_output_plan=skipped
+[1798517582] INFO: hud show requested | repositioned=true
+[1798517582] INFO: hud shown | repositioned=true
+[1798517583] INFO: recording started | target=Custom region · 200, 150 · 400 x 300 | output=C:\Users\runneradmin\Videos\rec-region\recording-1798517582.mp4 | encoder=Windows Media Foundation H.264 | capture_backend=Windows Graphics Capture | audio_backend=Windows WASAPI | encoder_backend=Windows Media Foundation | can_pause=false | pause_note=Windows native capture does not support pause/resume ye
+[1798517587] INFO: recording stop requested | reason=toggle
+[1798517587] INFO: recording finalized | output=C:\Users\runneradmin\Videos\rec-region\recording-1798517582.mp4 | bytes=84963 | duration_secs=4 | finalize_ms=300
+[1798517587] INFO: hud hidden
+[1798517632] INFO: released the hidden windows
+[1798517638] INFO: Record Screen 0.1.46 launched
+[1798517638] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517642] INFO: Record Screen 0.1.46 launched
+[1798517642] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517645] INFO: Record Screen 0.1.46 launched
+[1798517645] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517649] INFO: Record Screen 0.1.46 launched
+[1798517649] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517652] INFO: Record Screen 0.1.46 launched
+[1798517652] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517656] INFO: Record Screen 0.1.46 launched
+[1798517656] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517660] INFO: Record Screen 0.1.46 launched
+[1798517660] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517664] INFO: screenshot overlays created | windows=1 | capture_ms=41 | total_ms=42
+[1798517667] INFO: Record Screen 0.1.46 launched
+[1798517667] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517671] INFO: screenshot overlays created | windows=1 | capture_ms=25 | total_ms=25
+[1798517675] INFO: Record Screen 0.1.46 launched
+[1798517675] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517679] INFO: screenshot overlays created | windows=1 | capture_ms=25 | total_ms=26
+[1798517683] INFO: Record Screen 0.1.46 launched
+[1798517683] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517687] INFO: screenshot overlays created | windows=1 | capture_ms=34 | total_ms=34
+[1798517691] INFO: Record Screen 0.1.46 launched
+[1798517691] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517695] INFO: screenshot overlays created | windows=1 | capture_ms=25 | total_ms=25
+[1798517698] INFO: Record Screen 0.1.46 launched
+[1798517698] INFO: runtime diagnostics | summary=Windows diagnostics are loading in the background. | capture=Windows capture backend (warming up) | audio=Windows audio backend (warming up) | encoder=Windows encoder backend (warming up) | capture_note=Capture diagnostics are still warming up. | audio_note=Audio diagnostics are still warming up. | encoder_note=Encoder diagnostics are still warming 
+[1798517702] INFO: screenshot overlays created | windows=1 | capture_ms=25 | total_ms=25
+
+0 check(s) failed
