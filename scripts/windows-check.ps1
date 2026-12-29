@@ -162,7 +162,12 @@ foreach ($mic in $true, $false) {
   foreach ($i in 1..15) { [U]::SetCursorPos(300 + 4 * $i, 300) | Out-Null; Start-Sleep -Milliseconds 40 }
   [U]::Keys($CTRL, $SHIFT, $keyR); $held.Stop(); Start-Sleep 7; Snap "11-recorded-$mic"
   $v = @(Get-ChildItem "$env:USERPROFILE\Videos\rec-$mic" -File -ErrorAction SilentlyContinue); Ok 'video written' ($v.Count -ge 1 -and $v[0].Length -gt 20000) (($v | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')
-  $length = if ($v.Count) { Mp4Seconds $v[0].FullName } else { 0 }; Ok 'nothing missing at the start' ($held.Elapsed.TotalSeconds - $length -lt 1.2) ("{0:n1} of {1:n1} s" -f $length, $held.Elapsed.TotalSeconds)
+  # The app logs how long the first picture took, and its controls say "Preparing" until then. A slow
+  # computer may need a while for that, but from then on nothing may be missing.
+  $length = if ($v.Count) { Mp4Seconds $v[0].FullName } else { 0 }; $ready = AppLog | Select-String 'controller_ready_ms=(\d+)' | Select-Object -Last 1
+  $ready = if ($ready) { [int]$ready.Matches[0].Groups[1].Value / 1000 } else { 0 }; $due = $held.Elapsed.TotalSeconds - $ready
+  Ok 'recording starts soon' ($ready -gt 0 -and $ready -lt 3) ("{0:n2} s" -f $ready)
+  Ok 'nothing missing after the start' ($due - $length -lt 0.6) ("{0:n2} of {1:n2} s" -f $length, $due)
   if ($v.Count -and $v[0].Length -lt 8MB) { Copy-Item $v[0].FullName "$Out\recording-$mic$($v[0].Extension)" }
   $seen = [U]::StopWatching(); Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
 }
