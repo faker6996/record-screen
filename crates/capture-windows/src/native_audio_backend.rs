@@ -1,3 +1,4 @@
+use crate::audio_mixer::{CHANNELS, SAMPLE_RATE_HZ};
 use capture::{
     AudioBackendAvailability, AudioBackendDescriptor, AudioBackendFactory,
     AudioBackendRuntimeReport, AudioInputKind, AudioInputOption, DEFAULT_AUDIO_INPUT_ID,
@@ -18,17 +19,26 @@ use windows::{
         Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
         Foundation::{E_ACCESSDENIED, RPC_E_CHANGED_MODE},
         Media::Audio::{
-            AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
+            AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR,
+            AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+            AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
             DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IMMDevice,
-            IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole, eRender,
+            IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture,
+            eConsole, eRender,
         },
         System::Com::{
             CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
             CoUninitialize, STGM_READ,
         },
+        System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
     },
     core::{HSTRING, PWSTR},
 };
+
+const BITS_PER_SAMPLE: u16 = 16;
+/// Long enough that a busy computer loses no sound between two looks at the device.
+#[cfg(target_os = "windows")]
+const BUFFER_100NS: i64 = 200 * 10_000;
 
 /// The launcher recognizes this text and offers a way out, see `microphone-access.ts`.
 pub const MICROPHONE_BLOCKED_MESSAGE: &str = "Windows is blocking the microphone for desktop apps.";
@@ -101,8 +111,6 @@ pub struct WindowsWasapiClientFoundation {
     pub loopback: bool,
     pub channels: u16,
     pub sample_rate_hz: u32,
-    pub source_bits_per_sample: u16,
-    pub source_sample_format: WindowsWasapiSampleFormat,
     pub bits_per_sample: u16,
     pub sample_format: WindowsWasapiSampleFormat,
     pub buffer_frames: u32,
@@ -141,6 +149,8 @@ pub struct WindowsWasapiPacketStats {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowsWasapiAudioPacket {
+    /// From a device: when the sound was heard, see `now_100ns`. For the encoder: counted from
+    /// the start of the video.
     pub sample_time_100ns: i64,
     pub duration_100ns: i64,
     pub frames: u32,
@@ -785,13 +795,9 @@ fn run_wasapi_worker_thread(
 
     let mut stats = WindowsWasapiPacketStats::default();
     let mut result = Ok(());
-    let source_bytes_per_frame = u32::from(foundation.channels)
-        .saturating_mul(u32::from(foundation.source_bits_per_sample.max(8)) / 8)
-        .max(1);
-    let output_bytes_per_frame = u32::from(foundation.channels)
+    let bytes_per_frame = u32::from(foundation.channels)
         .saturating_mul(u32::from(foundation.bits_per_sample.max(8)) / 8)
         .max(1);
-    let mut elapsed_frames = 0u64;
 
     loop {
         match stop_rx.try_recv() {
@@ -819,10 +825,15 @@ fn run_wasapi_worker_thread(
         let mut data = std::ptr::null_mut();
         let mut frames_to_read = 0;
         let mut flags = 0u32;
+        let mut heard_at_100ns = 0u64;
         if let Err(error) = unsafe {
-            client
-                .capture_client
-                .GetBuffer(&mut data, &mut frames_to_read, &mut flags, None, None)
+            client.capture_client.GetBuffer(
+                &mut data,
+                &mut frames_to_read,
+                &mut flags,
+                None,
+                Some(&mut heard_at_100ns),
+            )
         } {
             result = Err(error.message().to_string());
             break;
@@ -836,21 +847,23 @@ fn run_wasapi_worker_thread(
 
         let packet_duration_100ns =
             ((frames_to_read as u64) * 10_000_000 / foundation.sample_rate_hz.max(1) as u64) as i64;
-        let packet_sample_time_100ns =
-            (elapsed_frames * 10_000_000 / foundation.sample_rate_hz.max(1) as u64) as i64;
-        let source_byte_len = frames_to_read.saturating_mul(source_bytes_per_frame) as usize;
-        let output_byte_len = frames_to_read.saturating_mul(output_bytes_per_frame) as usize;
+        let latest_time_100ns = now_100ns() - packet_duration_100ns;
+        let has_time = flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 == 0;
+        // Some drivers report times from another clock, which would move the sound out of the
+        // video. No packet waits longer than the buffer lasts.
+        let packet_sample_time_100ns = i64::try_from(heard_at_100ns)
+            .ok()
+            .filter(|time| has_time && (latest_time_100ns - time).abs() < 2 * BUFFER_100NS)
+            .unwrap_or(latest_time_100ns);
+        let byte_len = frames_to_read.saturating_mul(bytes_per_frame) as usize;
         let packet_bytes = if data.is_null()
-            || source_byte_len == 0
+            || byte_len == 0
             || flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0
         {
-            vec![0u8; output_byte_len]
+            vec![0u8; byte_len]
         } else {
-            let raw_bytes =
-                unsafe { std::slice::from_raw_parts(data as *const u8, source_byte_len) };
-            normalize_packet_bytes(raw_bytes, &foundation)
+            unsafe { std::slice::from_raw_parts(data as *const u8, byte_len) }.to_vec()
         };
-        elapsed_frames = elapsed_frames.saturating_add(frames_to_read as u64);
 
         if let Err(error) = unsafe { client.capture_client.ReleaseBuffer(frames_to_read) } {
             result = Err(error.message().to_string());
@@ -875,59 +888,6 @@ fn run_wasapi_worker_thread(
     }
 
     result.map(|_| stats)
-}
-
-#[cfg(target_os = "windows")]
-fn normalize_packet_bytes(bytes: &[u8], foundation: &WindowsWasapiClientFoundation) -> Vec<u8> {
-    match (
-        foundation.source_sample_format.clone(),
-        foundation.source_bits_per_sample.max(8),
-    ) {
-        (WindowsWasapiSampleFormat::Pcm, 16) => bytes.to_vec(),
-        (WindowsWasapiSampleFormat::Float, 32) => bytes
-            .chunks_exact(4)
-            .flat_map(|chunk| {
-                let sample = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-                let normalized = if sample.is_finite() {
-                    sample.clamp(-1.0, 1.0)
-                } else {
-                    0.0
-                };
-                let pcm = (normalized * i16::MAX as f32)
-                    .round()
-                    .clamp(i16::MIN as f32, i16::MAX as f32) as i16;
-                pcm.to_le_bytes()
-            })
-            .collect(),
-        (WindowsWasapiSampleFormat::Pcm, 24) => bytes
-            .chunks_exact(3)
-            .flat_map(|chunk| {
-                let sample = i32::from_le_bytes([
-                    chunk[0],
-                    chunk[1],
-                    chunk[2],
-                    if chunk[2] & 0x80 != 0 { 0xFF } else { 0x00 },
-                ]);
-                let pcm = (sample >> 8).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
-                pcm.to_le_bytes()
-            })
-            .collect(),
-        (WindowsWasapiSampleFormat::Pcm, 32) => bytes
-            .chunks_exact(4)
-            .flat_map(|chunk| {
-                let sample = i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-                let pcm = (sample >> 16).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
-                pcm.to_le_bytes()
-            })
-            .collect(),
-        _ => bytes
-            .iter()
-            .flat_map(|value| {
-                let centered = ((*value as i16) - 128) << 8;
-                centered.to_le_bytes()
-            })
-            .collect(),
-    }
 }
 
 #[cfg(target_os = "windows")]
@@ -972,12 +932,17 @@ fn build_wasapi_client_objects(
     let endpoint_id = device_id_string(&device)?;
     let audio_client: IAudioClient =
         unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(describe)?;
-    let mix_format = unsafe { audio_client.GetMixFormat() }.map_err(describe)?;
-    let mix = unsafe { *mix_format };
-    let source_sample_format = detect_sample_format(mix.wBitsPerSample);
-    let source_bits_per_sample = mix.wBitsPerSample.max(8);
-    let bits_per_sample = normalized_bits_per_sample(&source_sample_format, source_bits_per_sample);
-    let sample_format = WindowsWasapiSampleFormat::Pcm;
+    // Windows converts from the format of the device, so that all sounds can be mixed.
+    let block_align = CHANNELS * BITS_PER_SAMPLE / 8;
+    let format = WAVEFORMATEX {
+        wFormatTag: WAVE_FORMAT_PCM as u16,
+        nChannels: CHANNELS,
+        nSamplesPerSec: SAMPLE_RATE_HZ,
+        nAvgBytesPerSec: SAMPLE_RATE_HZ * u32::from(block_align),
+        nBlockAlign: block_align,
+        wBitsPerSample: BITS_PER_SAMPLE,
+        cbSize: 0,
+    };
     let mut default_device_period_100ns = 0;
     let mut minimum_device_period_100ns = 0;
     unsafe {
@@ -989,19 +954,21 @@ fn build_wasapi_client_objects(
             .map_err(describe)?;
     }
     let _ = minimum_device_period_100ns;
-    let stream_flags = if loopback {
-        AUDCLNT_STREAMFLAGS_LOOPBACK
-    } else {
-        0
-    };
+    let stream_flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+        | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
+        | if loopback {
+            AUDCLNT_STREAMFLAGS_LOOPBACK
+        } else {
+            0
+        };
     unsafe {
         audio_client
             .Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
                 stream_flags,
-                default_device_period_100ns,
+                BUFFER_100NS,
                 0,
-                mix_format,
+                &format,
                 None,
             )
             .map_err(describe)?;
@@ -1009,9 +976,6 @@ fn build_wasapi_client_objects(
     let buffer_frames = unsafe { audio_client.GetBufferSize() }.map_err(describe)?;
     let capture_client: IAudioCaptureClient =
         unsafe { audio_client.GetService() }.map_err(describe)?;
-    unsafe {
-        CoTaskMemFree(Some(mix_format.cast()));
-    }
 
     Ok(WasapiClientObjects {
         com_scope,
@@ -1021,36 +985,14 @@ fn build_wasapi_client_objects(
             endpoint_role,
             endpoint_id,
             loopback,
-            channels: mix.nChannels,
-            sample_rate_hz: mix.nSamplesPerSec,
-            source_bits_per_sample,
-            source_sample_format,
-            bits_per_sample,
-            sample_format,
+            channels: CHANNELS,
+            sample_rate_hz: SAMPLE_RATE_HZ,
+            bits_per_sample: BITS_PER_SAMPLE,
+            sample_format: WindowsWasapiSampleFormat::Pcm,
             buffer_frames,
             default_device_period_100ns,
         },
     })
-}
-
-#[cfg(target_os = "windows")]
-fn detect_sample_format(bits_per_sample: u16) -> WindowsWasapiSampleFormat {
-    if bits_per_sample >= 32 {
-        WindowsWasapiSampleFormat::Float
-    } else {
-        WindowsWasapiSampleFormat::Pcm
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn normalized_bits_per_sample(
-    sample_format: &WindowsWasapiSampleFormat,
-    source_bits_per_sample: u16,
-) -> u16 {
-    match (sample_format, source_bits_per_sample.max(8)) {
-        (WindowsWasapiSampleFormat::Pcm, bits) if bits <= 16 => bits,
-        _ => 16,
-    }
 }
 
 #[cfg(target_os = "windows")]
@@ -1395,6 +1337,19 @@ mod tests {
         assert!(start_plan.summary.contains("microphone route"));
     }
 }
+
+/// The clock that Windows also uses for the times of video frames.
+#[cfg(target_os = "windows")]
+pub fn now_100ns() -> i64 {
+    let (mut ticks, mut ticks_per_second) = (0i64, 0i64);
+    // Neither call can fail since Windows XP.
+    unsafe {
+        let _ = QueryPerformanceCounter(&mut ticks);
+        let _ = QueryPerformanceFrequency(&mut ticks_per_second);
+    }
+    (i128::from(ticks) * 10_000_000 / i128::from(ticks_per_second.max(1))) as i64
+}
+
 /// Whether any microphone is plugged in and enabled. `true` when Windows cannot tell.
 #[cfg(target_os = "windows")]
 pub fn has_microphone() -> bool {

@@ -157,10 +157,12 @@ if (Overlay) { [U]::Keys($ESC); Start-Sleep 1; [U]::Keys($ESC) }
 foreach ($mic in $true, $false) {
   Section "Recording, microphone setting $mic (this machine has no sound devices)"
   StopApp; SetCfg @{ micEnabled = $mic; outputDirectory = "$env:USERPROFILE\Videos\rec-$mic" }; Start-Process $exe '--background'; Start-Sleep 7; [U]::WatchConsoles()
-  $held = [Diagnostics.Stopwatch]::StartNew(); [U]::Keys($CTRL, $SHIFT, $keyR); $hud = Await { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen HUD' } } 8; Ok 'controls appear' ([bool]$hud); Start-Sleep 6; Snap "10-recording-$mic"; [U]::Keys($CTRL, $SHIFT, $keyR); $held.Stop(); Start-Sleep 7; Snap "11-recorded-$mic"
+  $held = [Diagnostics.Stopwatch]::StartNew(); [U]::Keys($CTRL, $SHIFT, $keyR); $hud = Await { [U]::Windows() | Where-Object { $_.Title -eq 'Record Screen HUD' } } 8; Ok 'controls appear' ([bool]$hud); Start-Sleep 6; Snap "10-recording-$mic"
+  # Windows only sends a picture when something changes, so keep the pointer moving until the end.
+  foreach ($i in 1..15) { [U]::SetCursorPos(300 + 4 * $i, 300) | Out-Null; Start-Sleep -Milliseconds 40 }
+  [U]::Keys($CTRL, $SHIFT, $keyR); $held.Stop(); Start-Sleep 7; Snap "11-recorded-$mic"
   $v = @(Get-ChildItem "$env:USERPROFILE\Videos\rec-$mic" -File -ErrorAction SilentlyContinue); Ok 'video written' ($v.Count -ge 1 -and $v[0].Length -gt 20000) (($v | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ' | ')
-  # Only the timer in the controls moves, once a second, so the last second may be missing.
-  $length = if ($v.Count) { Mp4Seconds $v[0].FullName } else { 0 }; Ok 'nothing missing at the start' ($held.Elapsed.TotalSeconds - $length -lt 1.7) ("{0:n1} of {1:n1} s" -f $length, $held.Elapsed.TotalSeconds)
+  $length = if ($v.Count) { Mp4Seconds $v[0].FullName } else { 0 }; Ok 'nothing missing at the start' ($held.Elapsed.TotalSeconds - $length -lt 1.2) ("{0:n1} of {1:n1} s" -f $length, $held.Elapsed.TotalSeconds)
   if ($v.Count -and $v[0].Length -lt 8MB) { Copy-Item $v[0].FullName "$Out\recording-$mic$($v[0].Extension)" }
   $seen = [U]::StopWatching(); Ok 'no console window' (@($seen).Count -eq 0) ($seen -join ' | ')
 }

@@ -53,49 +53,6 @@ jobs:
           git commit -m "test: results of unit"
           for i in 1 2 3 4 5 6 7 8 9 10 11 12; do git pull --rebase origin windows-check && git push origin HEAD:windows-check && break; sleep $((RANDOM % 8 + 2)); done
 
-  crash:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: swatinem/rust-cache@v2
-      - name: Run the unit tests many times with and without COM kept running
-        shell: powershell
-        run: |
-          $out = "windows-check-results/crash"; New-Item -ItemType Directory -Force $out | Out-Null
-          foreach ($kind in 'with', 'without') {
-            if ($kind -eq 'without') { cmd /c "git checkout 6337680 -- crates/capture-windows/src 2>&1" }
-            cmd /c "cargo test -p capture-windows --lib --no-run 2>&1" | Select-Object -Last 2
-            $exe = (Get-ChildItem target\debug -Recurse -Filter 'capture_windows-*.exe' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-            $codes = foreach ($i in 1..80) { $p = Start-Process $exe -PassThru -WindowStyle Hidden -Wait; '{0:X}' -f $p.ExitCode }
-            "$kind COM kept running ($exe): " + (($codes | Group-Object | ForEach-Object { "exit $($_.Name) x$($_.Count)" }) -join ', ') | Add-Content "$out/results.txt" -Encoding UTF8
-            if ($kind -eq 'with') { & $exe | Select-String 'test ' | ForEach-Object { $_.Line } | Add-Content "$out/results.txt" -Encoding UTF8 }
-          }
-          cmd /c "git checkout HEAD -- crates 2>&1"; exit 0
-      - name: Commit the results
-        if: always()
-        shell: bash
-        run: |
-          git config user.name github-actions
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add -f windows-check-results/crash
-          git commit -m "test: results of crash"
-          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do git pull --rebase origin windows-check && git push origin HEAD:windows-check && break; sleep $((RANDOM % 8 + 2)); done
-
-  mac:
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-      - uses: swatinem/rust-cache@v2
-      - run: npm ci && npm run build:web && cargo check -p record-screen-desktop --locked
-
   try:
     needs: build
     runs-on: windows-latest
@@ -103,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [region-100-new-b, region-125-new-b, region-150-new-b, region-150-old-b, sound-new-b, full-new-b]
+        run: [mix-new, mix-old, sound-new-c, full-new-c]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
@@ -111,7 +68,7 @@ jobs:
           name: setup
           path: setup
       - name: Install a virtual sound card
-        if: startsWith(matrix.run, 'sound') || startsWith(matrix.run, 'blocked')
+        if: startsWith(matrix.run, 'sound') || startsWith(matrix.run, 'mix') || startsWith(matrix.run, 'blocked')
         shell: powershell
         run: |
           $ProgressPreference = "SilentlyContinue"; $d = "$env:TEMP\vb"
@@ -129,7 +86,7 @@ jobs:
             $setup = "$env:TEMP\old.exe"
             Invoke-WebRequest -UseBasicParsing https://github.com/faker6996/record-screen/releases/download/v0.1.45/Record.Screen_0.1.45_x64-setup.exe -OutFile $setup
           }
-          $script = if ("${{ matrix.run }}" -like "sound*") { "record-sound" } elseif ("${{ matrix.run }}" -like "blocked*") { "record-blocked" } elseif ("${{ matrix.run }}" -like "region*") { "record-region" } elseif ("${{ matrix.run }}" -like "full*") { "windows-check" } else { "record-stress" }
+          $script = if ("${{ matrix.run }}" -like "sound*") { "record-sound" } elseif ("${{ matrix.run }}" -like "mix*") { "record-mix" } elseif ("${{ matrix.run }}" -like "blocked*") { "record-blocked" } elseif ("${{ matrix.run }}" -like "region*") { "record-region" } elseif ("${{ matrix.run }}" -like "full*") { "windows-check" } else { "record-stress" }
           $repeat = if ("${{ matrix.run }}" -match "^region-(\d+)") { ([int]$Matches[1] - 100) / 25 } else { 6 }
           & "./scripts/$script.ps1" -Setup $setup -Out windows-check-results/${{ matrix.run }} -Repeat $repeat
       # The results go onto this branch because artifacts need a login to download.

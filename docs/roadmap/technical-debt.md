@@ -31,6 +31,7 @@ Ghi nhận ngày 2026-12-28, cập nhật ngày 2026-12-29.
 | Vấn đề | Căn cứ | Hướng xử lý |
 | --- | --- | --- |
 | Chưa tạm dừng được khi quay trên Windows | `WindowsGraphicsCaptureController::pause` luôn báo lỗi, nút trên thanh điều khiển bị mờ | Bỏ khung hình và gói tiếng trong lúc dừng, trừ thời gian dừng khỏi mốc giờ của cả hai luồng |
+| **Làm đầu tiên cho 0.1.47:** Windows chưa quay được micro và tiếng hệ thống cùng lúc khi hai thiết bị khác định dạng | `ensure_mix_compatible_foundations` đòi cùng tần số và số kênh; `try_mix_audio_packets` còn chờ đủ gói của cả hai, mà loa im lặng thì không gửi gói | Mở cả hai ở 48 kHz stereo bằng `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`, trộn theo mốc giờ và chèn khoảng lặng |
 | Bộ cài Windows và macOS chưa ký số | CI build với `--no-sign`, nên hệ điều hành cảnh báo nguồn không rõ | Cần chứng chỉ ký của Windows và tài khoản Apple Developer; khoá để trong GitHub Secrets |
 | Chưa cắt được đầu, cuối video và chưa xuất GIF | Người dùng phải mở phần mềm khác | Thêm vào trang Recent; cắt không mã hoá lại nếu cắt đúng khung chính |
 | Giao diện chỉ có tiếng Anh | Chữ viết thẳng trong các component | Gom chữ vào một chỗ rồi thêm tiếng Việt |
@@ -44,6 +45,6 @@ Ghi nhận ngày 2026-12-28, cập nhật ngày 2026-12-29.
 
 - Wayland (qua portal): quay. Chụp đã thử trên GNOME 50.
 - macOS: chụp màn hình; giao diện mới; quay vùng chọn từ lớp phủ chụp ảnh.
-- Windows: tiếng micro và tiếng hệ thống, nhiều màn hình, màn hình phóng to. Phần còn lại CI thử trên máy Windows thật bằng `scripts/windows-check.ps1`.
+- Windows: nhiều màn hình; micro thật (mới thử bằng card âm thanh ảo). Phần còn lại CI thử trên máy Windows thật bằng `scripts/windows-check.ps1`.
 - Hai màn hình vật lý (mới thử bằng giả lập).
 - Bộ gõ tiếng Việt trong ô chữ của phần chú thích ảnh.

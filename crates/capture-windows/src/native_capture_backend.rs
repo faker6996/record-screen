@@ -1,4 +1,4 @@
-use crate::open_windows::list_open_windows;
+use crate::{open_windows::list_open_windows, recorded_audio::RecordedAudio};
 use capture::{
     ActiveRecording, CUSTOM_REGION_TARGET_ID, CaptureBackendAvailability, CaptureBackendDescriptor,
     CaptureBackendFactory, CaptureBackendRuntimeReport, CaptureController, CaptureError,
@@ -7,7 +7,6 @@ use capture::{
 };
 #[cfg(target_os = "windows")]
 use std::{
-    collections::VecDeque,
     fs,
     sync::{
         Arc, Mutex,
@@ -925,16 +924,26 @@ impl RecordingStart {
         }
     }
 
-    /// Call once per round of the recording loop. Only the first frame matters.
-    fn update(&mut self, has_video: bool) {
+    /// Call once per round of the recording loop. Only the first frame matters. Without one the
+    /// video begins with a black picture.
+    fn update(
+        &mut self,
+        writer: &super::native_encoder_backend::NativeSinkWriterFoundation,
+        first_sample_time_100ns: &mut Option<i64>,
+    ) -> Result<(), CaptureError> {
         let capturing_since = *self.capturing_since.get_or_insert_with(Instant::now);
-        if !has_video && capturing_since.elapsed() < Self::MAX_WAIT {
-            return;
+        if first_sample_time_100ns.is_none() {
+            if capturing_since.elapsed() < Self::MAX_WAIT {
+                return Ok(());
+            }
+            super::native_encoder_backend::write_black_video_sample(writer, 0)?;
+            *first_sample_time_100ns = Some(super::native_audio_backend::now_100ns());
         }
         if let Some(started_tx) = self.started_tx.take() {
             self.started_at = SystemTime::now();
             let _ = started_tx.send(self.started_at);
         }
+        Ok(())
     }
 }
 
@@ -970,68 +979,27 @@ fn run_native_recording_thread(
         item_size.Width.max(1) as u32,
         item_size.Height.max(1) as u32,
     );
-    let mut microphone_worker = if options.mic_enabled {
-        match super::native_audio_backend::start_microphone_worker_for_input(
-            &options.audio_input_id,
-            &crate::list_audio_inputs(),
-        ) {
-            Ok(worker) => Some(worker),
-            Err(error) => {
-                shutdown_runtime_foundation(foundation);
-                return Err(CaptureError::BackendUnavailable(format!(
-                    "Windows WASAPI microphone worker could not start: {error}"
-                )));
-            }
+    let mut audio = match RecordedAudio::start(&options) {
+        Ok(audio) => audio,
+        Err(error) => {
+            shutdown_runtime_foundation(foundation);
+            return Err(error);
         }
-    } else {
-        None
     };
-    let mut loopback_worker = if options.system_audio_enabled {
-        match super::native_audio_backend::start_default_loopback_worker() {
-            Ok(worker) => Some(worker),
-            Err(error) => {
-                shutdown_runtime_foundation(foundation);
-                return Err(CaptureError::BackendUnavailable(format!(
-                    "Windows WASAPI loopback worker could not start: {error}"
-                )));
-            }
-        }
-    } else {
-        None
-    };
-
-    let selected_audio_foundation = match (
-        microphone_worker.as_ref().map(|worker| worker.foundation()),
-        loopback_worker.as_ref().map(|worker| worker.foundation()),
-    ) {
-        (Some(microphone), Some(loopback)) => {
-            ensure_mix_compatible_foundations(microphone, loopback)?;
-            Some(microphone)
-        }
-        (Some(microphone), None) => Some(microphone),
-        (None, Some(loopback)) => Some(loopback),
-        (None, None) => None,
-    };
-    let selected_audio_foundation = selected_audio_foundation.cloned();
 
     let writer_foundation = match super::native_encoder_backend::start_sink_writer_recording(
         &options,
-        selected_audio_foundation.as_ref(),
+        audio.format(),
         encoder_video_size,
     ) {
         Ok(foundation_writer) => foundation_writer,
         Err(error) => {
-            drop(microphone_worker.take());
-            drop(loopback_worker.take());
+            drop(audio);
             shutdown_runtime_foundation(foundation);
             return Err(error);
         }
     };
     let mut first_sample_time_100ns = None;
-    let mut microphone_queue = VecDeque::new();
-    let mut loopback_queue = VecDeque::new();
-    let mut audio_samples_written = false;
-    let mut video_samples_written = false;
 
     let recording_result = foundation
         .session
@@ -1054,20 +1022,10 @@ fn run_native_recording_thread(
                     );
                     let _ = frame.Close();
                     frame_result?;
-                    video_samples_written = true;
                 }
 
-                flush_pending_audio_packets(
-                    &options,
-                    &writer_foundation,
-                    microphone_worker.as_mut(),
-                    loopback_worker.as_mut(),
-                    &mut microphone_queue,
-                    &mut loopback_queue,
-                    &mut audio_samples_written,
-                    &mut video_samples_written,
-                )?;
-                start.update(video_samples_written);
+                start.update(&writer_foundation, &mut first_sample_time_100ns)?;
+                audio.write(&writer_foundation, first_sample_time_100ns)?;
 
                 thread::sleep(Duration::from_millis(16));
             }
@@ -1075,50 +1033,19 @@ fn run_native_recording_thread(
             Ok(())
         });
 
-    flush_pending_audio_packets(
-        &options,
-        &writer_foundation,
-        microphone_worker.as_mut(),
-        loopback_worker.as_mut(),
-        &mut microphone_queue,
-        &mut loopback_queue,
-        &mut audio_samples_written,
-        &mut video_samples_written,
-    )?;
-    write_fallback_video_sample_if_needed(&writer_foundation, video_samples_written)?;
-
-    let microphone_stop_result = match microphone_worker.take() {
-        Some(worker) => worker
-            .stop()
-            .map_err(|error| CaptureError::StopFailed(error.to_string())),
-        None => Ok(super::native_audio_backend::WindowsWasapiPacketStats::default()),
-    };
-    let loopback_stop_result = match loopback_worker.take() {
-        Some(worker) => worker
-            .stop()
-            .map_err(|error| CaptureError::StopFailed(error.to_string())),
-        None => Ok(super::native_audio_backend::WindowsWasapiPacketStats::default()),
-    };
-
-    write_silent_audio_sample_if_needed(
-        &writer_foundation,
-        selected_audio_foundation.as_ref(),
-        audio_samples_written,
-    )?;
+    if first_sample_time_100ns.is_none() {
+        super::native_encoder_backend::write_black_video_sample(&writer_foundation, 0)?;
+    }
+    let audio_result = audio.finish(&writer_foundation, first_sample_time_100ns);
     shutdown_runtime_foundation(foundation);
     let finalize_result =
         super::native_encoder_backend::finalize_sink_writer_recording(writer_foundation);
 
     if let Err(error) = recording_result {
-        let _ = microphone_stop_result;
-        let _ = loopback_stop_result;
-        let _ = finalize_result;
         return Err(error);
     }
 
-    microphone_stop_result?;
-    loopback_stop_result?;
-
+    audio_result?;
     finalize_result?;
     build_recording_artifact(&output_path, start.started_at, SystemTime::now())
 }
@@ -1137,68 +1064,27 @@ fn run_multi_monitor_native_recording_thread(
         foundation.composite_width,
         foundation.composite_height,
     );
-    let mut microphone_worker = if options.mic_enabled {
-        match super::native_audio_backend::start_microphone_worker_for_input(
-            &options.audio_input_id,
-            &crate::list_audio_inputs(),
-        ) {
-            Ok(worker) => Some(worker),
-            Err(error) => {
-                shutdown_desktop_runtime_foundation(foundation);
-                return Err(CaptureError::BackendUnavailable(format!(
-                    "Windows WASAPI microphone worker could not start: {error}"
-                )));
-            }
+    let mut audio = match RecordedAudio::start(&options) {
+        Ok(audio) => audio,
+        Err(error) => {
+            shutdown_desktop_runtime_foundation(foundation);
+            return Err(error);
         }
-    } else {
-        None
     };
-    let mut loopback_worker = if options.system_audio_enabled {
-        match super::native_audio_backend::start_default_loopback_worker() {
-            Ok(worker) => Some(worker),
-            Err(error) => {
-                shutdown_desktop_runtime_foundation(foundation);
-                return Err(CaptureError::BackendUnavailable(format!(
-                    "Windows WASAPI loopback worker could not start: {error}"
-                )));
-            }
-        }
-    } else {
-        None
-    };
-
-    let selected_audio_foundation = match (
-        microphone_worker.as_ref().map(|worker| worker.foundation()),
-        loopback_worker.as_ref().map(|worker| worker.foundation()),
-    ) {
-        (Some(microphone), Some(loopback)) => {
-            ensure_mix_compatible_foundations(microphone, loopback)?;
-            Some(microphone)
-        }
-        (Some(microphone), None) => Some(microphone),
-        (None, Some(loopback)) => Some(loopback),
-        (None, None) => None,
-    };
-    let selected_audio_foundation = selected_audio_foundation.cloned();
 
     let writer_foundation = match super::native_encoder_backend::start_sink_writer_recording(
         &options,
-        selected_audio_foundation.as_ref(),
+        audio.format(),
         encoder_video_size,
     ) {
         Ok(foundation_writer) => foundation_writer,
         Err(error) => {
-            drop(microphone_worker.take());
-            drop(loopback_worker.take());
+            drop(audio);
             shutdown_desktop_runtime_foundation(foundation);
             return Err(error);
         }
     };
     let mut first_sample_time_100ns = None;
-    let mut microphone_queue = VecDeque::new();
-    let mut loopback_queue = VecDeque::new();
-    let mut audio_samples_written = false;
-    let mut video_samples_written = false;
 
     let recording_result = start_desktop_sessions(&foundation).and_then(|_| {
         loop {
@@ -1207,27 +1093,15 @@ fn run_multi_monitor_native_recording_thread(
                 Err(mpsc::TryRecvError::Empty) => {}
             }
 
-            if let Some(relative_time) = poll_and_write_desktop_composite_frame(
+            poll_and_write_desktop_composite_frame(
                 &options,
                 &mut foundation,
                 &writer_foundation,
                 &mut first_sample_time_100ns,
-            )? {
-                let _ = relative_time;
-                video_samples_written = true;
-            }
-
-            flush_pending_audio_packets(
-                &options,
-                &writer_foundation,
-                microphone_worker.as_mut(),
-                loopback_worker.as_mut(),
-                &mut microphone_queue,
-                &mut loopback_queue,
-                &mut audio_samples_written,
-                &mut video_samples_written,
             )?;
-            start.update(video_samples_written);
+
+            start.update(&writer_foundation, &mut first_sample_time_100ns)?;
+            audio.write(&writer_foundation, first_sample_time_100ns)?;
 
             thread::sleep(Duration::from_millis(16));
         }
@@ -1235,49 +1109,19 @@ fn run_multi_monitor_native_recording_thread(
         Ok(())
     });
 
-    flush_pending_audio_packets(
-        &options,
-        &writer_foundation,
-        microphone_worker.as_mut(),
-        loopback_worker.as_mut(),
-        &mut microphone_queue,
-        &mut loopback_queue,
-        &mut audio_samples_written,
-        &mut video_samples_written,
-    )?;
-    write_fallback_video_sample_if_needed(&writer_foundation, video_samples_written)?;
-
-    let microphone_stop_result = match microphone_worker.take() {
-        Some(worker) => worker
-            .stop()
-            .map_err(|error| CaptureError::StopFailed(error.to_string())),
-        None => Ok(super::native_audio_backend::WindowsWasapiPacketStats::default()),
-    };
-    let loopback_stop_result = match loopback_worker.take() {
-        Some(worker) => worker
-            .stop()
-            .map_err(|error| CaptureError::StopFailed(error.to_string())),
-        None => Ok(super::native_audio_backend::WindowsWasapiPacketStats::default()),
-    };
-
-    write_silent_audio_sample_if_needed(
-        &writer_foundation,
-        selected_audio_foundation.as_ref(),
-        audio_samples_written,
-    )?;
+    if first_sample_time_100ns.is_none() {
+        super::native_encoder_backend::write_black_video_sample(&writer_foundation, 0)?;
+    }
+    let audio_result = audio.finish(&writer_foundation, first_sample_time_100ns);
     shutdown_desktop_runtime_foundation(foundation);
     let finalize_result =
         super::native_encoder_backend::finalize_sink_writer_recording(writer_foundation);
 
     if let Err(error) = recording_result {
-        let _ = microphone_stop_result;
-        let _ = loopback_stop_result;
-        let _ = finalize_result;
         return Err(error);
     }
 
-    microphone_stop_result?;
-    loopback_stop_result?;
+    audio_result?;
     finalize_result?;
     build_recording_artifact(&output_path, start.started_at, SystemTime::now())
 }
@@ -1849,191 +1693,6 @@ fn build_recording_artifact(
         duration: finished_at.duration_since(started_at).unwrap_or_default(),
         bytes_written: metadata.len(),
     })
-}
-
-#[cfg(target_os = "windows")]
-fn flush_pending_audio_packets(
-    options: &RecordingOptions,
-    writer_foundation: &super::native_encoder_backend::NativeSinkWriterFoundation,
-    microphone_worker: Option<&mut super::native_audio_backend::WindowsWasapiCaptureWorker>,
-    loopback_worker: Option<&mut super::native_audio_backend::WindowsWasapiCaptureWorker>,
-    microphone_queue: &mut VecDeque<super::native_audio_backend::WindowsWasapiAudioPacket>,
-    loopback_queue: &mut VecDeque<super::native_audio_backend::WindowsWasapiAudioPacket>,
-    audio_samples_written: &mut bool,
-    video_samples_written: &mut bool,
-) -> Result<(), CaptureError> {
-    if let Some(worker) = microphone_worker {
-        while let Some(packet) = worker.try_recv_packet() {
-            microphone_queue.push_back(packet);
-        }
-    }
-
-    if let Some(worker) = loopback_worker {
-        while let Some(packet) = worker.try_recv_packet() {
-            loopback_queue.push_back(packet);
-        }
-    }
-
-    match (options.mic_enabled, options.system_audio_enabled) {
-        (true, true) => {
-            while let Some(packet) = try_mix_audio_packets(microphone_queue, loopback_queue)? {
-                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
-                super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
-                *audio_samples_written = true;
-            }
-        }
-        (true, false) => {
-            while let Some(packet) = microphone_queue.pop_front() {
-                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
-                super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
-                *audio_samples_written = true;
-            }
-        }
-        (false, true) => {
-            while let Some(packet) = loopback_queue.pop_front() {
-                ensure_video_stream_seeded_for_audio(writer_foundation, video_samples_written)?;
-                super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
-                *audio_samples_written = true;
-            }
-        }
-        (false, false) => {}
-    }
-
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn ensure_video_stream_seeded_for_audio(
-    writer_foundation: &super::native_encoder_backend::NativeSinkWriterFoundation,
-    video_samples_written: &mut bool,
-) -> Result<(), CaptureError> {
-    if *video_samples_written {
-        return Ok(());
-    }
-
-    super::native_encoder_backend::write_black_video_sample(writer_foundation, 0)?;
-    *video_samples_written = true;
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn write_silent_audio_sample_if_needed(
-    writer_foundation: &super::native_encoder_backend::NativeSinkWriterFoundation,
-    audio_foundation: Option<&super::native_audio_backend::WindowsWasapiClientFoundation>,
-    audio_samples_written: bool,
-) -> Result<(), CaptureError> {
-    let Some(audio_foundation) = audio_foundation else {
-        return Ok(());
-    };
-    if audio_samples_written {
-        return Ok(());
-    }
-
-    let frames = audio_foundation
-        .buffer_frames
-        .max(audio_foundation.sample_rate_hz / 20)
-        .max(1);
-    let bytes_per_frame = u32::from(audio_foundation.channels)
-        .saturating_mul(u32::from(audio_foundation.bits_per_sample.max(8)) / 8)
-        .max(1);
-    let packet = super::native_audio_backend::WindowsWasapiAudioPacket {
-        sample_time_100ns: 0,
-        duration_100ns: ((frames as u64) * 10_000_000
-            / audio_foundation.sample_rate_hz.max(1) as u64) as i64,
-        frames,
-        bytes: vec![0u8; frames.saturating_mul(bytes_per_frame) as usize],
-    };
-    super::native_encoder_backend::write_audio_sample(writer_foundation, &packet)?;
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn write_fallback_video_sample_if_needed(
-    writer_foundation: &super::native_encoder_backend::NativeSinkWriterFoundation,
-    video_samples_written: bool,
-) -> Result<(), CaptureError> {
-    if video_samples_written {
-        return Ok(());
-    }
-
-    super::native_encoder_backend::write_black_video_sample(writer_foundation, 0)
-}
-
-#[cfg(target_os = "windows")]
-fn ensure_mix_compatible_foundations(
-    microphone: &super::native_audio_backend::WindowsWasapiClientFoundation,
-    loopback: &super::native_audio_backend::WindowsWasapiClientFoundation,
-) -> Result<(), CaptureError> {
-    if microphone.sample_rate_hz != loopback.sample_rate_hz
-        || microphone.channels != loopback.channels
-        || microphone.bits_per_sample != loopback.bits_per_sample
-        || microphone.bits_per_sample != 16
-    {
-        return Err(CaptureError::BackendUnavailable(
-            "Windows native mic+loopback mixing currently requires matching 16-bit PCM WASAPI formats."
-                .to_string(),
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn try_mix_audio_packets(
-    microphone_queue: &mut VecDeque<super::native_audio_backend::WindowsWasapiAudioPacket>,
-    loopback_queue: &mut VecDeque<super::native_audio_backend::WindowsWasapiAudioPacket>,
-) -> Result<Option<super::native_audio_backend::WindowsWasapiAudioPacket>, CaptureError> {
-    let Some(microphone_packet) = microphone_queue.front() else {
-        return Ok(None);
-    };
-    let Some(loopback_packet) = loopback_queue.front() else {
-        return Ok(None);
-    };
-
-    if microphone_packet.sample_time_100ns < loopback_packet.sample_time_100ns {
-        let _ = microphone_queue.pop_front();
-        return Ok(None);
-    }
-
-    if loopback_packet.sample_time_100ns < microphone_packet.sample_time_100ns {
-        let _ = loopback_queue.pop_front();
-        return Ok(None);
-    }
-
-    let microphone_packet = microphone_queue.pop_front().expect("front checked");
-    let loopback_packet = loopback_queue.pop_front().expect("front checked");
-
-    if microphone_packet.duration_100ns != loopback_packet.duration_100ns
-        || microphone_packet.frames != loopback_packet.frames
-        || microphone_packet.bytes.len() != loopback_packet.bytes.len()
-        || microphone_packet.bytes.len() % 2 != 0
-    {
-        return Err(CaptureError::BackendUnavailable(
-            "Windows native mic+loopback mixing hit incompatible packet timing or PCM frame sizes."
-                .to_string(),
-        ));
-    }
-
-    let mut mixed_bytes = Vec::with_capacity(microphone_packet.bytes.len());
-    for (microphone_chunk, loopback_chunk) in microphone_packet
-        .bytes
-        .chunks_exact(2)
-        .zip(loopback_packet.bytes.chunks_exact(2))
-    {
-        let microphone_sample = i16::from_le_bytes([microphone_chunk[0], microphone_chunk[1]]);
-        let loopback_sample = i16::from_le_bytes([loopback_chunk[0], loopback_chunk[1]]);
-        let mixed_sample = ((i32::from(microphone_sample) + i32::from(loopback_sample)) / 2)
-            .clamp(i16::MIN as i32, i16::MAX as i32) as i16;
-        mixed_bytes.extend_from_slice(&mixed_sample.to_le_bytes());
-    }
-
-    Ok(Some(
-        super::native_audio_backend::WindowsWasapiAudioPacket {
-            sample_time_100ns: microphone_packet.sample_time_100ns,
-            duration_100ns: microphone_packet.duration_100ns,
-            frames: microphone_packet.frames,
-            bytes: mixed_bytes,
-        },
-    ))
 }
 
 #[cfg(target_os = "windows")]
