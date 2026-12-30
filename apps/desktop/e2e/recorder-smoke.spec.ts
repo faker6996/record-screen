@@ -223,14 +223,19 @@ test.describe('updates', () => {
 })
 
 test.describe('first run', () => {
-  async function openAsNewUser(page: Page, state: 'available' | 'manual' | 'ready') {
-    await page.addInitScript((printKeyState) => {
+  async function openAsNewUser(
+    page: Page,
+    state: 'available' | 'manual' | 'ready',
+    asksPermission = false,
+  ) {
+    await page.addInitScript(([printKeyState, asks]) => {
       window.__RECORD_SCREEN_MOCK_PRINT_KEY__ = {
         state: printKeyState,
         canGiveBack: false,
+        asksPermission: asks,
         command: 'record-screen-desktop --screenshot',
       }
-    }, state)
+    }, [state, asksPermission] as const)
     await page.goto('/')
     await expect(page.getByRole('dialog', { name: 'Set up Record Screen' })).toBeVisible()
   }
@@ -252,6 +257,11 @@ test.describe('first run', () => {
     await page.getByRole('button', { name: 'Give Print back' }).click()
     await page.getByRole('button', { name: 'Use Print for Record Screen' }).click()
     await expect(page.getByRole('button', { name: 'Give Print back' })).toBeVisible()
+  })
+
+  test('says which answer the desktop needs when it asks for permission', async ({ page }) => {
+    await openAsNewUser(page, 'available', true)
+    await expect(page.getByRole('dialog')).toContainText('choose Allow or Share')
   })
 
   test('switches turned off are respected and Escape changes nothing', async ({ page }) => {

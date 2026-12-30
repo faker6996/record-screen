@@ -30,6 +30,8 @@ pub(crate) struct PrintKeyStatus {
     pub state: PrintKeyState,
     /// The desktop runs Record Screen for Print, which can be undone.
     pub can_give_back: bool,
+    /// Taking Print makes the desktop ask whether the app may take screenshots.
+    pub asks_permission: bool,
     /// What a system shortcut has to run.
     pub command: String,
 }
@@ -84,6 +86,7 @@ pub(crate) fn status(app: &AppHandle) -> Result<PrintKeyStatus, String> {
     Ok(PrintKeyStatus {
         state,
         can_give_back: runs_us,
+        asks_permission: desktop::ignores_global_shortcuts(),
         command: our_command(),
     })
 }
@@ -93,7 +96,10 @@ pub(crate) fn take(app: &AppHandle) -> Result<PrintKeyStatus, String> {
     if !desktop.runs_us() {
         if desktop::ignores_global_shortcuts() {
             // Without the permission, Print would lose a tool that works to one that does not.
-            screenshot::request_access(app).map_err(|error| error.to_string())?;
+            screenshot::request_access(app).map_err(|error| {
+                crate::runtime_log::log_runtime_error(&format!("Print was not taken | {error}"));
+                NOT_ALLOWED.to_string()
+            })?;
         }
         let previous = desktop.take(&our_command())?;
         with_core(app, |core| core.update_previous_print_command(previous))?;
@@ -115,6 +121,9 @@ pub(crate) fn give_back(app: &AppHandle) -> Result<PrintKeyStatus, String> {
     status(app)
 }
 
+const NOT_ALLOWED: &str = "Print still opens your desktop’s tool, because Record Screen may not take \
+     screenshots yet. Try again and choose Allow or Share. If nothing asks you, allow it in the \
+     system settings under Apps → Record Screen.";
 const UNSUPPORTED: &str = "This desktop does not let apps change the Print shortcut.";
 
 #[cfg(not(target_os = "linux"))]

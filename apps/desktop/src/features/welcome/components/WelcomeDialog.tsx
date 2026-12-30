@@ -83,6 +83,9 @@ export function WelcomeDialog({
                   <strong>Use Print for screenshots</strong>
                   <span className="row__note">
                     Replaces your desktop’s screenshot tool on this key. You can undo it in Shortcuts.
+                    {printKey.asksPermission
+                      ? ' Your desktop asks for permission next: choose Allow or Share.'
+                      : null}
                   </span>
                 </label>
                 <div className="row__control row__control--end">

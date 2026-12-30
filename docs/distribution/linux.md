@@ -99,7 +99,10 @@ The first launch asks two things:
 - **Use Print for screenshots** (Xfce and GNOME). The app points the desktop's own Print shortcut at `record-screen-desktop --screenshot`, which works even while the app is closed. Undo it with **Shortcuts → Give Print back**. On other desktops, set that shortcut by hand.
 - **Start when I log in.** Writes `~/.config/autostart/record-screen.desktop`, which starts the app in the tray with `--background`.
 
-On GNOME with Wayland, the desktop also asks once whether Record Screen may take screenshots: choose **Allow**. After **Deny**, screenshots fail until you allow them in the system settings, under **Apps → Record Screen**.
+On GNOME with Wayland, the desktop also asks whether Record Screen may take screenshots, right after **Save**. Until you agree, Print keeps opening the desktop's own tool.
+
+- **Ubuntu 24.04 and later** ask once: choose **Allow**. After **Deny**, screenshots fail until you allow them in the system settings, under **Apps → Record Screen**.
+- **Ubuntu 22.04** (GNOME 42) shows a preview and asks for every screenshot: choose **Share**. GNOME 42 cannot remember the answer. Log in with **Ubuntu on Xorg** to avoid the question.
 
 ## Uninstall
 

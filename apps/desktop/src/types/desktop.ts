@@ -119,6 +119,8 @@ export interface PrintKeyStatus {
   state: 'unused' | 'ready' | 'available' | 'manual'
   /** The desktop runs Record Screen for Print, which can be undone. */
   canGiveBack: boolean
+  /** Taking Print makes the desktop ask whether the app may take screenshots. */
+  asksPermission: boolean
   /** What a system shortcut has to run. */
   command: string
 }

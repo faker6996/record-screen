@@ -437,6 +437,7 @@ function mockPrintKey(): PrintKeyStatus {
     window.__RECORD_SCREEN_MOCK_PRINT_KEY__ ?? {
       state: 'ready',
       canGiveBack: false,
+      asksPermission: false,
       command: 'record-screen-desktop --screenshot',
     }
   )

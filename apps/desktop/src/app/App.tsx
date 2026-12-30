@@ -240,7 +240,12 @@ function LauncherApp() {
     let isDisposed = false
     desktopClient
       .getPrintKeyStatus()
-      .catch((): PrintKeyStatus => ({ state: 'unused', canGiveBack: false, command: '' }))
+      .catch((): PrintKeyStatus => ({
+        state: 'unused',
+        canGiveBack: false,
+        asksPermission: false,
+        command: '',
+      }))
       .then((status) => {
         if (!isDisposed) {
           setWelcomePrintKey(status)
