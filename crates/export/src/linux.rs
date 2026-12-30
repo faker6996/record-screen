@@ -515,7 +515,7 @@ mod tests {
         }
         let (audio_encoder, _) = gstreamer::aac_encoder()?;
         let description = format!(
-            "videotestsrc num-buffers=120 pattern=ball ! video/x-raw,width=322,height=242,framerate=30/1 \
+            "videotestsrc num-buffers=120 pattern=ball ! video/x-raw,format=I420,width=322,height=242,framerate=30/1 \
              ! x264enc key-int-max=30 bframes=0 ! h264parse ! mux. \
              audiotestsrc num-buffers=188 ! audio/x-raw,rate=48000,channels=1 \
              ! {audio_encoder} ! aacparse ! mux. mp4mux name=mux ! filesink"
