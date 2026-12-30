@@ -1,0 +1,136 @@
+.bug-report__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, black 55%, transparent);
+  animation: bug-report-fade var(--duration-fast) var(--ease-out) both;
+}
+
+.bug-report {
+  width: min(100%, 640px);
+  max-height: calc(100vh - 48px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px;
+  padding: 18px 0;
+  border-radius: var(--radius-modal);
+  border: 1px solid var(--color-border-soft);
+  background: var(--color-surface-3);
+  box-shadow: var(--shadow);
+  animation: bug-report-in var(--duration-modal) var(--ease-out) both;
+}
+
+.bug-report > * {
+  margin-inline: 18px;
+}
+
+.bug-report__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.bug-report__heading {
+  min-width: 0;
+}
+
+.bug-report__title {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+.bug-report__filename {
+  margin: 4px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The scrollbar sits at the edge of the dialog; the padding keeps focus rings from being cut. */
+.bug-report .bug-report__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 18px;
+  margin-inline: 0;
+  padding: 4px 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.bug-report__field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.bug-report__textarea {
+  min-height: 84px;
+  padding-block: 8px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.bug-report__input {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.bug-report__steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bug-report__step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bug-report__step-number {
+  min-width: 1.6rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bug-report__add-step {
+  justify-self: start;
+}
+
+.bug-report__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* "Copied" is shorter; the button must not shrink under the pointer. */
+.bug-report__copy {
+  min-width: 11.5rem;
+}
+
+@keyframes bug-report-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes bug-report-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}

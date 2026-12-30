@@ -9,6 +9,13 @@ use std::{
 };
 use thiserror::Error;
 
+mod recording_details;
+
+pub use recording_details::{
+    DisplayDetails, RecordingDetails, RecordingSource, copy_recording_details,
+    load_recording_details, save_recording_details,
+};
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -81,6 +88,8 @@ pub enum StorageError {
     ParseSettings(serde_json::Error),
     #[error("failed to serialize app settings: {0}")]
     SerializeSettings(serde_json::Error),
+    #[error("failed to save the details of a recording: {0}")]
+    WriteRecordingDetails(std::io::Error),
     #[error("failed to read shortcuts: {0}")]
     ReadShortcuts(std::io::Error),
     #[error("failed to write shortcuts: {0}")]

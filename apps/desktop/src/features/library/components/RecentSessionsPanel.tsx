@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  Bug,
   Check,
   Download,
   FileVideo,
@@ -13,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { desktopClient } from '../../../services/desktop-client'
 import type { SessionSummary } from '../../../types/desktop'
 import { errorMessage } from '../../../utils/error-message'
+import { BugReportDialog } from './BugReportDialog'
 
 interface RecentSessionsPanelProps {
   onTrashRecordings: (recordingPaths: string[]) => Promise<void>
@@ -51,6 +53,7 @@ export function RecentSessionsPanel({
   const [previewErrorDetail, setPreviewErrorDetail] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteDialog | null>(null)
+  const [isReportOpen, setIsReportOpen] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const previewRequestRef = useRef(0)
 
@@ -69,6 +72,7 @@ export function RecentSessionsPanel({
       setPreviewState('idle')
       setIsPlaying(false)
       setPreviewErrorDetail(null)
+      setIsReportOpen(false)
     }
   }, [selectedSessionId, sessions])
 
@@ -119,6 +123,7 @@ export function RecentSessionsPanel({
     setPreviewState('idle')
     setIsPlaying(false)
     setPreviewErrorDetail(null)
+    setIsReportOpen(false)
   }
 
   async function startPreview() {
@@ -223,6 +228,11 @@ export function RecentSessionsPanel({
         return
       }
 
+      if (isReportOpen) {
+        setIsReportOpen(false)
+        return
+      }
+
       if (selectedSessionId) {
         closePreview()
       }
@@ -232,7 +242,7 @@ export function RecentSessionsPanel({
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isDeleting, pendingDelete, selectedSessionId])
+  }, [isDeleting, isReportOpen, pendingDelete, selectedSessionId])
 
   return (
     <section className="sessions-panel">
@@ -534,9 +544,32 @@ export function RecentSessionsPanel({
                 <FolderOpen aria-hidden="true" size={16} strokeWidth={1.9} />
                 Open folder
               </button>
+              <button
+                className="button button--emphasis"
+                onClick={() => {
+                  videoRef.current?.pause()
+                  setIsReportOpen(true)
+                }}
+                type="button"
+              >
+                <Bug aria-hidden="true" size={16} strokeWidth={1.9} />
+                Bug report
+              </button>
             </div>
           </section>
         </div>
+      ) : null}
+
+      {selectedSession && isReportOpen ? (
+        <BugReportDialog
+          filename={filenameFromPath(selectedSession.location)}
+          key={selectedSession.location}
+          onClose={() => {
+            setIsReportOpen(false)
+          }}
+          onRevealRecordingInFolder={onRevealRecordingInFolder}
+          recordingPath={selectedSession.location}
+        />
       ) : null}
 
       {pendingDelete ? (

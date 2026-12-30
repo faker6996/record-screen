@@ -1,5 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
+import type { BugReportDraft, BugReportForm } from '../types/bug-report'
 import type {
   AudioInputOption,
   AppSettings,
@@ -24,6 +25,8 @@ declare global {
     __RECORD_SCREEN_MOCK_LATEST_VERSION__?: string
     /** Web preview only: recordings with a microphone fail with this error. */
     __RECORD_SCREEN_MOCK_MICROPHONE_ERROR__?: string
+    /** Web preview only: the report that was copied last. Read by the Playwright specs. */
+    __RECORD_SCREEN_COPIED_BUG_REPORT__?: BugReportDraft
   }
 }
 
@@ -363,6 +366,26 @@ function stopMockMicCheck() {
   }
 }
 
+const mockBugReportDrafts = new Map<string, BugReportDraft>()
+
+/** The first recording has saved details; the second is from before they were kept. */
+function mockBugReport(recordingPath: string): BugReportForm {
+  const hasDetails = recordingPath === mockSnapshot.recentSessions[0]?.location
+  return {
+    draft: mockBugReportDrafts.get(recordingPath) ?? {
+      title: '',
+      steps: [],
+      expected: '',
+      actual: '',
+      app: '',
+      os: hasDetails ? 'Ubuntu 26.04 LTS (X11)' : '',
+      display: hasDetails ? '1920 × 1080 at 100%' : '',
+    },
+    recorded: hasDetails ? 'window' : null,
+    recorderVersion: hasDetails ? mockSnapshot.appVersion : null,
+  }
+}
+
 function mockPrintKey(): PrintKeyStatus {
   return (
     window.__RECORD_SCREEN_MOCK_PRINT_KEY__ ?? {
@@ -626,6 +649,17 @@ async function command<T>(
       case 'open_permission_settings':
       case 'open_release_page':
         return undefined as T
+      case 'get_bug_report':
+        return structuredClone(mockBugReport(String(args?.recordingPath))) as T
+      case 'save_bug_report_draft':
+        mockBugReportDrafts.set(
+          String(args?.recordingPath),
+          structuredClone(args?.draft as BugReportDraft),
+        )
+        return undefined as T
+      case 'copy_bug_report':
+        window.__RECORD_SCREEN_COPIED_BUG_REPORT__ = structuredClone(args?.draft as BugReportDraft)
+        return undefined as T
       case 'get_recording_preview_url':
         return '' as T
       case 'save_recording_copy':
@@ -858,6 +892,16 @@ export const desktopClient = {
   },
   getRecordingPreviewUrl(recordingPath: string) {
     return command<string>('get_recording_preview_url', { recordingPath })
+  },
+  getBugReport(recordingPath: string) {
+    return command<BugReportForm>('get_bug_report', { recordingPath })
+  },
+  /** Kept while the app runs, also when the launcher is closed. */
+  saveBugReportDraft(recordingPath: string, draft: BugReportDraft) {
+    return command<void>('save_bug_report_draft', { recordingPath, draft })
+  },
+  copyBugReport(recordingPath: string, draft: BugReportDraft) {
+    return command<void>('copy_bug_report', { recordingPath, draft })
   },
   requestPermission(permissionName: string) {
     return command<PermissionCheck[]>('request_permission', { permissionName })

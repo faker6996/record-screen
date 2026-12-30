@@ -1,5 +1,6 @@
 mod audio_inputs;
 mod bootstrap;
+mod bug_report;
 mod capture_capabilities;
 mod capture_targets;
 mod commands;
@@ -350,6 +351,7 @@ pub fn run() {
             launcher_errors: Mutex::new(LauncherErrors::default()),
         })
         .manage(screenshot::ScreenshotState::default())
+        .manage(bug_report::Drafts::default())
         // Must stay the first plugin: a second launch hands over its arguments and exits here.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg == screenshot::CLI_FLAG) {
@@ -421,6 +423,9 @@ pub fn run() {
             commands::welcome::get_print_key_status,
             commands::welcome::take_print_key,
             commands::welcome::give_back_print_key,
+            commands::bug_report::get_bug_report,
+            commands::bug_report::save_bug_report_draft,
+            commands::bug_report::copy_bug_report,
             commands::library::get_recent_recordings,
             commands::library::get_recording_preview_url,
             commands::library::open_recording,

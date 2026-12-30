@@ -1,3 +1,3 @@
-pub fn capability_summary() -> &'static str {
-    "Export presets and share workflow placeholder."
-}
+//! What can be made from a finished recording.
+
+pub mod bug_report;

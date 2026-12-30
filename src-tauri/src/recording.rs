@@ -961,6 +961,12 @@ fn spawn_recording_startup(app: AppHandle, context: StartupContext) {
 
         emit_recorder_state(&app, &snapshot);
         sync_hud_for_current_settings(&app, &snapshot);
+        // Last, because asking the system takes a moment and nothing waits for it.
+        crate::bug_report::remember_details(
+            &app,
+            Path::new(&output_path_display),
+            &requested_capture_target_id,
+        );
     });
 }
 

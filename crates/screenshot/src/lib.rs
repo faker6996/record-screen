@@ -107,6 +107,11 @@ pub fn copy_to_clipboard(frame: Frame) -> Result<(), ScreenshotError> {
     clipboard::copy(frame)
 }
 
+/// Like [`copy_to_clipboard`], for text.
+pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
+    clipboard::copy_text(text)
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn read_temporary_png(path: &std::path::Path) -> Result<Frame, ScreenshotError> {
     let data = std::fs::read(path);
