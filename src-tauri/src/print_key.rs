@@ -68,10 +68,13 @@ pub(crate) fn status(app: &AppHandle) -> Result<PrintKeyStatus, String> {
         .any(|issue| issue.action == ShortcutAction::TakeScreenshot);
     let desktop = desktop::current();
     let runs_us = desktop.is_some_and(desktop::Desktop::runs_us);
+    let is_taken = is_taken
+        || desktop::ignores_global_shortcuts()
+        || desktop.is_some_and(desktop::Desktop::holds_print_unnoticed);
 
     let state = if !is_used {
         PrintKeyState::Unused
-    } else if runs_us || !(is_taken || desktop::ignores_global_shortcuts()) {
+    } else if runs_us || !is_taken {
         PrintKeyState::Ready
     } else if desktop.is_some_and(desktop::Desktop::can_be_taken) {
         PrintKeyState::Available
@@ -121,6 +124,10 @@ mod desktop {
 
     impl Desktop {
         pub(super) fn runs_us(self) -> bool {
+            match self {}
+        }
+
+        pub(super) fn holds_print_unnoticed(self) -> bool {
             match self {}
         }
 
@@ -206,6 +213,19 @@ mod desktop {
             }
         }
 
+        /// GNOME on X11 grabs keys with XInput 2. The X server then lets the app grab them as well
+        /// and reports no conflict. Print works while the app runs and opens GNOME's tool otherwise.
+        pub(super) fn holds_print_unnoticed(self) -> bool {
+            match self {
+                Self::Xfce => false,
+                Self::Gnome => {
+                    gnome_print_owner().is_some()
+                        || gnome_list(GNOME_SHELL_KEYS, GNOME_SHELL_PRINT)
+                            .is_ok_and(|keys| keys.iter().any(|key| key == "Print"))
+                }
+            }
+        }
+
         pub(super) fn can_be_taken(self) -> bool {
             match self {
                 Self::Xfce => true,
@@ -223,18 +243,16 @@ mod desktop {
                     Ok(previous)
                 }
                 Self::Gnome => {
-                    let key = format!("{GNOME_CUSTOM_KEY}:{GNOME_OUR_PATH}");
-                    gnome_set(&key, "name", &quote("Record Screen screenshot"))?;
-                    gnome_set(&key, "command", &quote(command))?;
-                    gnome_set(&key, "binding", &quote("Print"))?;
-                    let mut paths = gnome_list(GNOME_CUSTOM_KEYS, GNOME_CUSTOM_LIST)?;
-                    if !paths.iter().any(|path| path == GNOME_OUR_PATH) {
-                        paths.push(GNOME_OUR_PATH.to_string());
-                        gnome_set(GNOME_CUSTOM_KEYS, GNOME_CUSTOM_LIST, &format_list(&paths))?;
+                    // GNOME tries to grab Print for the custom shortcut only once, which fails
+                    // until its own shortcut has let go.
+                    let keys = gnome_list(GNOME_SHELL_KEYS, GNOME_SHELL_PRINT)?;
+                    let others: Vec<String> =
+                        keys.iter().filter(|key| *key != "Print").cloned().collect();
+                    gnome_set(GNOME_SHELL_KEYS, GNOME_SHELL_PRINT, &format_list(&others))?;
+                    if let Err(error) = gnome_add_our_shortcut(command) {
+                        let _ = gnome_set(GNOME_SHELL_KEYS, GNOME_SHELL_PRINT, &format_list(&keys));
+                        return Err(error);
                     }
-                    let mut keys = gnome_list(GNOME_SHELL_KEYS, GNOME_SHELL_PRINT)?;
-                    keys.retain(|key| key != "Print");
-                    gnome_set(GNOME_SHELL_KEYS, GNOME_SHELL_PRINT, &format_list(&keys))?;
                     Ok(None)
                 }
             }
@@ -318,6 +336,19 @@ mod desktop {
 
     fn gnome_list(schema: &str, key: &str) -> Result<Vec<String>, String> {
         gnome_get(schema, key).map(|value| parse_list(&value))
+    }
+
+    fn gnome_add_our_shortcut(command: &str) -> Result<(), String> {
+        let key = format!("{GNOME_CUSTOM_KEY}:{GNOME_OUR_PATH}");
+        gnome_set(&key, "name", &quote("Record Screen screenshot"))?;
+        gnome_set(&key, "command", &quote(command))?;
+        gnome_set(&key, "binding", &quote("Print"))?;
+        let mut paths = gnome_list(GNOME_CUSTOM_KEYS, GNOME_CUSTOM_LIST)?;
+        if !paths.iter().any(|path| path == GNOME_OUR_PATH) {
+            paths.push(GNOME_OUR_PATH.to_string());
+            gnome_set(GNOME_CUSTOM_KEYS, GNOME_CUSTOM_LIST, &format_list(&paths))?;
+        }
+        Ok(())
     }
 
     /// The custom shortcut that uses Print, if any.
