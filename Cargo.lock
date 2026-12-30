@@ -1049,6 +1049,9 @@ dependencies = [
 [[package]]
 name = "export"
 version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.18",
+]
 
 [[package]]
 name = "fastrand"

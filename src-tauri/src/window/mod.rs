@@ -200,6 +200,7 @@ fn has_only_hidden_windows(app: &AppHandle) -> bool {
     is_recorder_idle
         && !windows.is_empty()
         && !crate::screenshot::is_active(app)
+        && !crate::clip_jobs::is_running(app)
         && windows
             .values()
             .all(|window| !window.is_visible().unwrap_or(true))

@@ -11,12 +11,15 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import type { ClipJobControls } from '../../../hooks/use-clip-job'
 import { desktopClient } from '../../../services/desktop-client'
 import type { SessionSummary } from '../../../types/desktop'
 import { errorMessage } from '../../../utils/error-message'
 import { BugReportDialog } from './BugReportDialog'
+import { ClipEditor } from './ClipEditor'
 
 interface RecentSessionsPanelProps {
+  clipJob: ClipJobControls
   onTrashRecordings: (recordingPaths: string[]) => Promise<void>
   onOpenRecording: (recordingPath: string) => Promise<void>
   onRevealRecordingInFolder: (recordingPath: string) => Promise<void>
@@ -39,6 +42,7 @@ function canPreviewInApp(location: string) {
 }
 
 export function RecentSessionsPanel({
+  clipJob,
   onTrashRecordings,
   onOpenRecording,
   onRevealRecordingInFolder,
@@ -507,6 +511,14 @@ export function RecentSessionsPanel({
                 </div>
               )}
             </div>
+
+            <ClipEditor
+              clipJob={clipJob}
+              key={selectedSession.location}
+              onRevealRecordingInFolder={onRevealRecordingInFolder}
+              recordingPath={selectedSession.location}
+              videoRef={videoRef}
+            />
 
             <div className="sessions-panel__viewer-actions">
               <button

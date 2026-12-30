@@ -1,5 +1,6 @@
 pub mod bootstrap;
 pub mod bug_report;
+pub mod clips;
 pub mod library;
 pub mod permissions;
 pub mod recorder;

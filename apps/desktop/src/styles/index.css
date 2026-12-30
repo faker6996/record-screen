@@ -9,6 +9,7 @@
 @import './blocks/shortcut-panel.css';
 @import './blocks/settings-panel.css';
 @import './blocks/sessions-panel.css';
+@import './blocks/clip-editor.css';
 @import './blocks/bug-report.css';
 @import './blocks/hud.css';
 @import './blocks/region-selector.css';

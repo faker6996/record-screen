@@ -1,6 +1,7 @@
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import type { BugReportDraft, BugReportForm } from '../types/bug-report'
+import type { ClipDetails, ClipRange, SavedClip } from '../types/clips'
 import type {
   AudioInputOption,
   AppSettings,
@@ -27,6 +28,8 @@ declare global {
     __RECORD_SCREEN_MOCK_MICROPHONE_ERROR__?: string
     /** Web preview only: the report that was copied last. Read by the Playwright specs. */
     __RECORD_SCREEN_COPIED_BUG_REPORT__?: BugReportDraft
+    /** Web preview only: true simulates a system on which videos cannot be edited. */
+    __RECORD_SCREEN_MOCK_NO_CLIP_EDITOR__?: boolean
   }
 }
 
@@ -366,6 +369,32 @@ function stopMockMicCheck() {
   }
 }
 
+const MOCK_CLIP_LENGTH_MS = 60_000
+const MOCK_CLIP_JOB_MS = 600
+let cancelMockClipJob: (() => void) | null = null
+
+/** Adds the copy to Recent like the app does, and resolves to null when it is cancelled. */
+function mockSaveClip(recordingPath: string, suffix: string, range: ClipRange) {
+  return new Promise<SavedClip | null>((resolve) => {
+    const timer = window.setTimeout(() => {
+      cancelMockClipJob = null
+      const copyPath = recordingPath.replace(/\.\w+$/, suffix)
+      const source = mockSnapshot.recentSessions.find((item) => item.location === recordingPath)
+      if (source) {
+        mockSnapshot.recentSessions.unshift({ ...source, id: copyPath, location: copyPath })
+      }
+      mockRecentListeners.forEach((listener) => listener())
+      resolve({ recordingPath: copyPath, ...range })
+    }, MOCK_CLIP_JOB_MS)
+    cancelMockClipJob = () => {
+      window.clearTimeout(timer)
+      cancelMockClipJob = null
+      resolve(null)
+    }
+  })
+}
+
+const mockRecentListeners = new Set<() => void>()
 const mockBugReportDrafts = new Map<string, BugReportDraft>()
 
 /** The first recording has saved details; the second is from before they were kept. */
@@ -649,6 +678,26 @@ async function command<T>(
       case 'open_permission_settings':
       case 'open_release_page':
         return undefined as T
+      case 'get_clip_details':
+        return (
+          window.__RECORD_SCREEN_MOCK_NO_CLIP_EDITOR__
+            ? null
+            : {
+                lengthMs: MOCK_CLIP_LENGTH_MS,
+                keyFramesMs: Array.from({ length: 30 }, (_, index) => index * 2_000),
+                hasAudio: true,
+              }
+        ) as T
+      case 'trim_recording': {
+        const startMs = Number(args?.startMs)
+        return (await mockSaveClip(String(args?.recordingPath), '-trimmed.mp4', {
+          startMs: startMs - (startMs % 2_000),
+          endMs: Number(args?.endMs),
+        })) as T
+      }
+      case 'cancel_clip_job':
+        cancelMockClipJob?.()
+        return undefined as T
       case 'get_bug_report':
         return structuredClone(mockBugReport(String(args?.recordingPath))) as T
       case 'save_bug_report_draft':
@@ -893,6 +942,17 @@ export const desktopClient = {
   getRecordingPreviewUrl(recordingPath: string) {
     return command<string>('get_recording_preview_url', { recordingPath })
   },
+  /** Null when the video cannot be edited on this computer. */
+  getClipDetails(recordingPath: string) {
+    return command<ClipDetails | null>('get_clip_details', { recordingPath })
+  },
+  /** Null when it was cancelled. */
+  trimRecording(recordingPath: string, range: ClipRange) {
+    return command<SavedClip | null>('trim_recording', { recordingPath, ...range })
+  },
+  cancelClipJob() {
+    return command<void>('cancel_clip_job')
+  },
   getBugReport(recordingPath: string) {
     return command<BugReportForm>('get_bug_report', { recordingPath })
   },
@@ -986,7 +1046,10 @@ export const desktopClient = {
   },
   async subscribeRecentSessionsRefreshRequest(listener: () => void) {
     if (!isTauriRuntime()) {
-      return () => undefined
+      mockRecentListeners.add(listener)
+      return () => {
+        mockRecentListeners.delete(listener)
+      }
     }
 
     const unlisten = await listen('recorder://recent-sessions-refresh-requested', () => {

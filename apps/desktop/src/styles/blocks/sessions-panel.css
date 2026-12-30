@@ -162,7 +162,11 @@
 
 .sessions-panel__viewer {
   width: min(100%, 960px);
+  max-height: calc(100vh - 48px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  scrollbar-width: thin;
   gap: 16px;
   padding: 18px;
   border-radius: var(--radius-modal);
@@ -216,7 +220,7 @@
 
 .sessions-panel__video {
   width: 100%;
-  max-height: min(68vh, 720px);
+  max-height: min(52vh, 720px);
   display: block;
   background: var(--media-stage-bg);
 }

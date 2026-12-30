@@ -26,6 +26,7 @@ import { SettingsPanel } from '../features/settings/components/SettingsPanel'
 import { ShortcutPanel } from '../features/settings/components/ShortcutPanel'
 import { WelcomeDialog } from '../features/welcome/components/WelcomeDialog'
 import { desktopClient } from '../services/desktop-client'
+import { useClipJob } from '../hooks/use-clip-job'
 import { useDesktopState } from '../hooks/use-desktop-state'
 import { useHudState } from '../hooks/use-hud-state'
 import { useUpdateCheck } from '../hooks/use-update-check'
@@ -226,6 +227,7 @@ function LauncherApp() {
     updateShowHudDuringRecording,
     updateSystemAudioEnabled,
   } = useDesktopState()
+  const clipJob = useClipJob()
   const updateCheck = useUpdateCheck(snapshot?.appVersion, snapshot?.platform)
   const [welcomePrintKey, setWelcomePrintKey] = useState<PrintKeyStatus | null>(null)
   const [isWelcomeClosed, setIsWelcomeClosed] = useState(false)
@@ -381,6 +383,7 @@ function LauncherApp() {
       case 'recent':
         return (
           <RecentSessionsPanel
+            clipJob={clipJob}
             onTrashRecordings={trashRecordings}
             onOpenRecording={openRecording}
             onRevealRecordingInFolder={revealRecordingInFolder}

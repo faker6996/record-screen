@@ -3,6 +3,7 @@ mod bootstrap;
 mod bug_report;
 mod capture_capabilities;
 mod capture_targets;
+mod clip_jobs;
 mod commands;
 mod desktop_span;
 mod device_discovery;
@@ -352,6 +353,7 @@ pub fn run() {
         })
         .manage(screenshot::ScreenshotState::default())
         .manage(bug_report::Drafts::default())
+        .manage(clip_jobs::ClipJobs::default())
         // Must stay the first plugin: a second launch hands over its arguments and exits here.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if args.iter().any(|arg| arg == screenshot::CLI_FLAG) {
@@ -426,6 +428,9 @@ pub fn run() {
             commands::bug_report::get_bug_report,
             commands::bug_report::save_bug_report_draft,
             commands::bug_report::copy_bug_report,
+            commands::clips::get_clip_details,
+            commands::clips::trim_recording,
+            commands::clips::cancel_clip_job,
             commands::library::get_recent_recordings,
             commands::library::get_recording_preview_url,
             commands::library::open_recording,
@@ -484,7 +489,9 @@ pub fn run() {
                     == recording::ExitDecision::Deferred
                 {
                     api.prevent_exit();
+                    return;
                 }
+                clip_jobs::cancel_before_exit(app);
             }
         });
 }
