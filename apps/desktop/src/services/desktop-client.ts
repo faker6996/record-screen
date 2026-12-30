@@ -1,7 +1,13 @@
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import type { BugReportDraft, BugReportForm } from '../types/bug-report'
-import type { ClipDetails, ClipRange, SavedClip } from '../types/clips'
+import type {
+  ClipDetails,
+  ClipFormat,
+  ClipProgress,
+  ClipRange,
+  SavedClip,
+} from '../types/clips'
 import type {
   AudioInputOption,
   AppSettings,
@@ -30,6 +36,7 @@ declare global {
     __RECORD_SCREEN_COPIED_BUG_REPORT__?: BugReportDraft
     /** Web preview only: true simulates a system on which videos cannot be edited. */
     __RECORD_SCREEN_MOCK_NO_CLIP_EDITOR__?: boolean
+    __RECORD_SCREEN_MOCK_EXPORT_ERROR__?: string
   }
 }
 
@@ -374,13 +381,22 @@ const MOCK_CLIP_JOB_MS = 600
 let cancelMockClipJob: (() => void) | null = null
 
 /** Adds the copy to Recent like the app does, and resolves to null when it is cancelled. */
-function mockSaveClip(recordingPath: string, suffix: string, range: ClipRange) {
-  return new Promise<SavedClip | null>((resolve) => {
+function mockSaveClip(
+  recordingPath: string,
+  suffix: string,
+  range: ClipRange,
+  failure?: string,
+) {
+  return new Promise<SavedClip | null>((resolve, reject) => {
     const timer = window.setTimeout(() => {
       cancelMockClipJob = null
+      if (failure) {
+        reject(new Error(failure))
+        return
+      }
       const copyPath = recordingPath.replace(/\.\w+$/, suffix)
       const source = mockSnapshot.recentSessions.find((item) => item.location === recordingPath)
-      if (source) {
+      if (source && !suffix.endsWith('.gif')) {
         mockSnapshot.recentSessions.unshift({ ...source, id: copyPath, location: copyPath })
       }
       mockRecentListeners.forEach((listener) => listener())
@@ -394,6 +410,7 @@ function mockSaveClip(recordingPath: string, suffix: string, range: ClipRange) {
   })
 }
 
+const mockProgressListeners = new Set<(progress: ClipProgress) => void>()
 const mockRecentListeners = new Set<() => void>()
 const mockBugReportDrafts = new Map<string, BugReportDraft>()
 
@@ -686,6 +703,7 @@ async function command<T>(
                 lengthMs: MOCK_CLIP_LENGTH_MS,
                 keyFramesMs: Array.from({ length: 30 }, (_, index) => index * 2_000),
                 hasAudio: true,
+                formats: ['mp4', 'gif'],
               }
         ) as T
       case 'trim_recording': {
@@ -695,6 +713,14 @@ async function command<T>(
           endMs: Number(args?.endMs),
         })) as T
       }
+      case 'export_recording':
+        mockProgressListeners.forEach((listener) => listener({ percent: 40, attempt: 2 }))
+        return (await mockSaveClip(
+          String(args?.recordingPath),
+          `-small.${String(args?.format)}`,
+          { startMs: Number(args?.startMs), endMs: Number(args?.endMs) },
+          window.__RECORD_SCREEN_MOCK_EXPORT_ERROR__,
+        )) as T
       case 'cancel_clip_job':
         cancelMockClipJob?.()
         return undefined as T
@@ -949,6 +975,22 @@ export const desktopClient = {
   /** Null when it was cancelled. */
   trimRecording(recordingPath: string, range: ClipRange) {
     return command<SavedClip | null>('trim_recording', { recordingPath, ...range })
+  },
+  /** Null when it was cancelled. */
+  exportRecording(recordingPath: string, range: ClipRange, format: ClipFormat) {
+    return command<SavedClip | null>('export_recording', { recordingPath, ...range, format })
+  },
+  async subscribeClipProgress(listener: (progress: ClipProgress) => void) {
+    if (!isTauriRuntime()) {
+      mockProgressListeners.add(listener)
+      return () => {
+        mockProgressListeners.delete(listener)
+      }
+    }
+
+    return listen<ClipProgress>('library://clip-progress', (event) => {
+      listener(event.payload)
+    })
   },
   cancelClipJob() {
     return command<void>('cancel_clip_job')

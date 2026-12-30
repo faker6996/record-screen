@@ -5,3 +5,7 @@ edition = "2024"
 
 [dependencies]
 thiserror = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gif = { version = "0.14", default-features = false, features = ["std"] }
+libc = "0.2"

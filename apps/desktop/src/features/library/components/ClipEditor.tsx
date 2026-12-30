@@ -1,8 +1,9 @@
-import { FolderOpen, LoaderCircle, Scissors } from 'lucide-react'
+import { FileDown, FolderOpen, LoaderCircle, Scissors } from 'lucide-react'
 import { type RefObject, useEffect, useState } from 'react'
-import type { ClipJobControls } from '../../../hooks/use-clip-job'
+import { Segmented } from '../../../components/Segmented'
+import type { ClipJob, ClipJobControls } from '../../../hooks/use-clip-job'
 import { desktopClient } from '../../../services/desktop-client'
-import type { ClipDetails, ClipRange } from '../../../types/clips'
+import type { ClipDetails, ClipFormat, ClipRange } from '../../../types/clips'
 import { formatClipTime, keyFrameBefore } from '../../../utils/clip-time'
 import { TrimBar } from './TrimBar'
 
@@ -20,6 +21,16 @@ function filenameFromPath(path: string) {
   return path.split(/[\\/]/).at(-1) ?? path
 }
 
+function runningMessage({ progress, recordingPath }: ClipJob, shownPath: string) {
+  if (recordingPath !== shownPath) {
+    return `${progress ? 'Exporting' : 'Saving a copy of'} ${filenameFromPath(recordingPath)}…`
+  }
+  if (!progress) {
+    return 'Saving a copy…'
+  }
+  return progress.attempt > 1 ? 'Too large, trying a smaller version…' : 'Exporting…'
+}
+
 /** Shows nothing for videos that cannot be edited on this computer. */
 export function ClipEditor({
   clipJob,
@@ -28,6 +39,7 @@ export function ClipEditor({
   videoRef,
 }: ClipEditorProps) {
   const [details, setDetails] = useState<ClipDetails | null>(null)
+  const [format, setFormat] = useState<ClipFormat>('mp4')
   const [range, setRange] = useState<ClipRange>({ startMs: 0, endMs: 0 })
 
   useEffect(() => {
@@ -37,6 +49,7 @@ export function ClipEditor({
       .then((loaded) => {
         if (!isDisposed && loaded && loaded.lengthMs > 0) {
           setDetails(loaded)
+          setFormat(loaded.formats[0] ?? 'mp4')
           setRange({ startMs: 0, endMs: loaded.lengthMs })
         }
       })
@@ -101,17 +114,59 @@ export function ClipEditor({
         </button>
       </div>
 
-      {isRunning ? (
-        <div className="clip-editor__row" role="status">
-          <LoaderCircle
-            aria-hidden="true"
-            className="clip-editor__spinner"
-            size={16}
-            strokeWidth={1.9}
+      {details.formats.length > 0 ? (
+        <div className="clip-editor__row">
+          <Segmented
+            ariaLabel="Export format"
+            onChange={setFormat}
+            options={details.formats.map((value) => ({ value, label: value.toUpperCase() }))}
+            value={format}
           />
           <p className="clip-editor__message">
-            {ownJob ? 'Saving a copy…' : `Saving a copy of ${filenameFromPath(job.recordingPath)}…`}
+            {format === 'gif'
+              ? 'GIF files have no sound.'
+              : 'Small enough to attach to an issue.'}
           </p>
+          <button
+            className="button button--secondary"
+            disabled={isRunning}
+            onClick={() => void clipJob.exportClip(recordingPath, range, format)}
+            type="button"
+          >
+            <FileDown aria-hidden="true" size={16} strokeWidth={1.9} />
+            Export under 10 MB
+          </button>
+        </div>
+      ) : null}
+
+      {isRunning ? (
+        <div className="clip-editor__row">
+          {job.progress ? null : (
+            <LoaderCircle
+              aria-hidden="true"
+              className="clip-editor__spinner"
+              size={16}
+              strokeWidth={1.9}
+            />
+          )}
+          <div className="clip-editor__progress">
+            <p className="clip-editor__message">
+              <span role="status">{runningMessage(job, recordingPath)}</span>
+              {job.progress ? ` ${job.progress.percent}%` : null}
+            </p>
+            {job.progress ? (
+              <div
+                aria-label="Export progress"
+                aria-valuemax={100}
+                aria-valuemin={0}
+                aria-valuenow={job.progress.percent}
+                className="clip-editor__bar"
+                role="progressbar"
+              >
+                <span style={{ transform: `scaleX(${job.progress.percent / 100})` }} />
+              </div>
+            ) : null}
+          </div>
           <button
             className="button button--secondary button--small"
             disabled={job.isCancelling}

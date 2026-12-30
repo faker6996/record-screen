@@ -20,6 +20,8 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 
 - 🎯 **Capture Anything:** Record your full desktop, a specific window, or drag to select a custom capture region.
 - 📸 **Screenshots You Can Mark Up:** Press <kbd>Print</kbd>, drag a region, draw on it right there, then copy or save. Or record a video of that region.
+- 🐞 **Bug Reports:** Turn a recording into a Markdown report for GitHub or Jira, with your system and display filled in. Nothing is uploaded.
+- ✂️ **Trim and Share (Linux):** Cut the start and the end off without losing quality, or export an MP4 or GIF under 10 MB.
 - 🔊 **Clear Audio:** Capture your microphone narrations, your system's internal audio, or mix both together effortlessly.
 - ⌨️ **Keyboard-First:** Control your entire recording session using global keyboard shortcuts without needing to click around.
 - ⚡ **High Performance:** Built with modern technologies (Rust) to ensure smooth recording without draining your system resources.
@@ -38,6 +40,17 @@ Welcome to **Record Screen**! Whether you want to record a quick tutorial, save 
 3. **Configure Audio:** Toggle your **Microphone** or **System Audio** on or off based on your needs.
 4. **Start Recording:** Press `Ctrl/Cmd + Shift + R` or click the Start recording button on the launcher.
 5. **Stop Recording:** Press `Ctrl/Cmd + Shift + R` again. Your video will be saved automatically!
+
+---
+
+## 🐞 Report a Bug
+
+1. **Record the bug,** then open the video under **Recent**.
+2. **Cut it short** (Linux): drag the two ends of the bar, then click **Save trimmed copy**. The copy keeps full quality, so it starts at the closest point that allows this, up to about a second earlier. The original never changes.
+3. **Make it small** (Linux): choose **MP4** or **GIF**, then click **Export under 10 MB**. This works on the part you selected. A GIF has no sound. If text would get too hard to read, the app says so and suggests a shorter length.
+4. **Click Bug report,** fill in what you know and copy the report. It is Markdown, ready to paste into GitHub or Jira. Attach the video there yourself.
+
+The report contains your operating system, displays, what was recorded and the app version. It never adds your user name, computer name, file paths or window titles. Videos from before this feature have no such details, so those fields start empty. A draft is kept until you quit the app.
 
 ---
 

@@ -430,6 +430,7 @@ pub fn run() {
             commands::bug_report::copy_bug_report,
             commands::clips::get_clip_details,
             commands::clips::trim_recording,
+            commands::clips::export_recording,
             commands::clips::cancel_clip_job,
             commands::library::get_recent_recordings,
             commands::library::get_recording_preview_url,

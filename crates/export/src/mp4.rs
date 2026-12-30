@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{ClipError, ClipInfo, JobControl, TimeRange};
+use crate::{ClipError, JobControl, TimeRange};
 
 /// Ten hours of video at 60 fps need about 50 MB.
 const MAX_INDEX_BYTES: u64 = 512 * 1024 * 1024;
@@ -195,17 +195,58 @@ impl Movie {
             .expect("open() only accepts files with pictures")
     }
 
-    pub(crate) fn info(&self) -> ClipInfo {
+    pub(crate) fn length(&self) -> Duration {
+        to_duration(self.video().end())
+    }
+
+    pub(crate) fn key_frames(&self) -> Vec<Duration> {
         let video = self.video();
-        ClipInfo {
-            length: to_duration(video.end()),
-            key_frames: video
-                .samples
-                .iter()
-                .filter(|sample| sample.is_key_frame)
-                .map(|sample| to_duration(video.shown_at(sample)))
-                .collect(),
-            has_audio: self.tracks.iter().any(|track| !track.is_video),
+        video
+            .samples
+            .iter()
+            .filter(|sample| sample.is_key_frame)
+            .map(|sample| to_duration(video.shown_at(sample)))
+            .collect()
+    }
+
+    pub(crate) fn has_audio(&self) -> bool {
+        self.tracks.iter().any(|track| !track.is_video)
+    }
+
+    /// Width and height as shown, in whole pixels.
+    pub(crate) fn picture_size(&self) -> Result<(u32, u32), ClipError> {
+        let tkhd = &self.video().tkhd;
+        let position = if tkhd.first() == Some(&1) { 88 } else { 76 };
+        let size = (
+            u32_at(tkhd, position)? >> 16,
+            u32_at(tkhd, position + 4)? >> 16,
+        );
+        if size.0 == 0 || size.1 == 0 {
+            return Err(damaged());
+        }
+        Ok(size)
+    }
+
+    pub(crate) fn frames_per_second(&self) -> f64 {
+        self.video().samples.len() as f64 / self.length().as_secs_f64().max(0.001)
+    }
+
+    /// The size of the sound between two moments.
+    pub(crate) fn audio_bytes(&self, range: TimeRange) -> u64 {
+        let (start, end) = (range.start.as_nanos() as i128, range.end.as_nanos() as i128);
+        self.tracks
+            .iter()
+            .filter(|track| !track.is_video)
+            .flat_map(|track| track.samples.iter().map(move |sample| (track, sample)))
+            .filter(|(track, sample)| (start..end).contains(&track.shown_at(sample)))
+            .map(|(_, sample)| u64::from(sample.size))
+            .sum()
+    }
+
+    /// Skips the silence that an audio encoder puts in front of the sound.
+    pub(crate) fn skip_audio_samples(&mut self, count: u32, rate: u32) {
+        for track in self.tracks.iter_mut().filter(|track| !track.is_video) {
+            track.media_start += i64::from(count) * i64::from(track.timescale) / i64::from(rate);
         }
     }
 
@@ -886,8 +927,8 @@ pub(crate) mod tests {
         let (path, range, movie) = copy("key-frame", 1_500, 2_500, StartAt::KeyFrame);
         assert_eq!(range.start, Duration::from_secs(1));
         assert_eq!(range.end, Duration::from_millis(2_500));
-        assert_eq!(movie.info().length, Duration::from_millis(1_500));
-        assert_eq!(movie.info().key_frames, [0, 1].map(Duration::from_secs));
+        assert_eq!(movie.length(), Duration::from_millis(1_500));
+        assert_eq!(movie.key_frames(), [0, 1].map(Duration::from_secs));
 
         let [video, sound] = movie.tracks.as_slice() else {
             panic!("both tracks are copied");

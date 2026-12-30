@@ -7,12 +7,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use export::{ClipEditor, ClipError, JobControl, NewClip, TimeRange, clip_editor};
-use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use export::{ClipEditor, ClipError, ExportFormat, JobControl, NewClip, TimeRange, clip_editor};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{emit_recent_sessions_refresh_request, runtime_log};
 
+const PROGRESS_EVENT: &str = "library://clip-progress";
 const EXIT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The running job, if any.
@@ -38,7 +39,18 @@ impl<'a> RunningJob<'a> {
         if job.is_some() {
             return Err("Another video is still being saved.".to_string());
         }
-        let control = JobControl::default();
+        let control = JobControl::new({
+            let app = app.clone();
+            move |progress| {
+                let _ = app.emit(
+                    PROGRESS_EVENT,
+                    ClipProgress {
+                        percent: progress.percent,
+                        attempt: progress.attempt,
+                    },
+                );
+            }
+        });
         *job = Some(control.clone());
         Ok(Self { app, control })
     }
@@ -52,10 +64,44 @@ impl Drop for RunningJob<'_> {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ClipProgress {
+    percent: u8,
+    attempt: usize,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipFormat {
+    Mp4,
+    Gif,
+}
+
+impl From<ExportFormat> for ClipFormat {
+    fn from(format: ExportFormat) -> Self {
+        match format {
+            ExportFormat::Mp4 => Self::Mp4,
+            ExportFormat::Gif => Self::Gif,
+        }
+    }
+}
+
+impl From<ClipFormat> for ExportFormat {
+    fn from(format: ClipFormat) -> Self {
+        match format {
+            ClipFormat::Mp4 => Self::Mp4,
+            ClipFormat::Gif => Self::Gif,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ClipDetails {
     length_ms: u64,
     key_frames_ms: Vec<u64>,
     has_audio: bool,
+    /// Empty when nothing can be exported.
+    formats: Vec<ClipFormat>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,6 +142,7 @@ pub(crate) fn details(recording: &Path) -> Option<ClipDetails> {
                 .map(|time| time.as_millis() as u64)
                 .collect(),
             has_audio: info.has_audio,
+            formats: info.formats.into_iter().map(Into::into).collect(),
         }),
         Err(error) => {
             runtime_log::log_runtime_info(&format!("editing is not offered | {error}"));
@@ -117,6 +164,23 @@ pub(crate) fn trim(
         start_ms,
         end_ms,
         |editor, range, control| editor.trim(recording, range, control),
+    )
+}
+
+/// Returns `None` when the job was cancelled.
+pub(crate) fn export(
+    app: &AppHandle,
+    recording: &Path,
+    start_ms: u64,
+    end_ms: u64,
+    format: ClipFormat,
+) -> Result<Option<SavedClip>, String> {
+    run(
+        app,
+        recording,
+        start_ms,
+        end_ms,
+        |editor, range, control| editor.export(recording, range, format.into(), control),
     )
 }
 

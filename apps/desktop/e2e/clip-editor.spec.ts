@@ -76,3 +76,57 @@ test.describe('trimming', () => {
     await expect(preview.getByRole('button', { name: 'Save trimmed copy' })).toHaveCount(0)
   })
 })
+
+test.describe('exporting', () => {
+  test('a GIF says that it has no sound, and shows its progress', async ({ page }) => {
+    const preview = await openPreview(page)
+    const format = preview.getByRole('group', { name: 'Export format' })
+    await expect(format.getByRole('button', { name: 'MP4' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(preview.getByText('GIF files have no sound.')).toHaveCount(0)
+    await format.getByRole('button', { name: 'GIF' }).click()
+    await expect(preview.getByText('GIF files have no sound.')).toBeVisible()
+
+    const start = preview.getByRole('button', { name: 'Export under 10 MB' })
+    await start.click()
+    await expect(preview.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')
+    await expect(preview.getByText('Too large, trying a smaller version…')).toBeVisible()
+    await expect(start).toBeDisabled()
+    await expect(preview.getByText(/^Saved product-walkthrough-small.gif/)).toBeVisible()
+    await expect(preview.getByRole('button', { name: 'Show in folder' })).toBeVisible()
+  })
+
+  test('the selected part is exported and shows up in the list', async ({ page }) => {
+    const preview = await openPreview(page)
+    await preview.getByLabel('Start of the clip').focus()
+    await page.keyboard.press('PageUp')
+    const range = (await preview.getByTestId('clip-range').textContent())?.replace(' – ', ' to ')
+    await preview.getByRole('button', { name: 'Export under 10 MB' }).click()
+    await expect(
+      preview.getByText(`Saved product-walkthrough-small.mp4, from ${range}.`),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: /^product-walkthrough-small.mp4/ })).toBeVisible()
+  })
+
+  test('cancelling an export leaves the list as it was', async ({ page }) => {
+    const preview = await openPreview(page)
+    await preview.getByRole('button', { name: 'Export under 10 MB' }).click()
+    await preview.getByRole('button', { name: 'Cancel' }).click()
+    await expect(preview.getByRole('progressbar')).toHaveCount(0)
+    await page.waitForTimeout(800)
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('2 recordings')).toBeVisible()
+  })
+
+  test('a video that cannot get small enough says what to do', async ({ page }) => {
+    const message =
+      'This does not fit into 10 MB with text that can still be read. Select about 24 seconds or less and try again.'
+    await page.addInitScript((text) => {
+      window.__RECORD_SCREEN_MOCK_EXPORT_ERROR__ = text
+    }, message)
+    const preview = await openPreview(page)
+    await preview.getByRole('button', { name: 'Export under 10 MB' }).click()
+    await expect(preview.getByRole('alert')).toHaveText(message)
+    await expect(preview.getByRole('button', { name: 'Export under 10 MB' })).toBeEnabled()
+  })
+})

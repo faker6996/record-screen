@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { desktopClient } from '../services/desktop-client'
-import type { ClipRange, SavedClip } from '../types/clips'
+import type { ClipFormat, ClipProgress, ClipRange, SavedClip } from '../types/clips'
 import { errorMessage } from '../utils/error-message'
 
 export interface ClipJob {
@@ -8,6 +8,8 @@ export interface ClipJob {
   recordingPath: string
   status: 'running' | 'done' | 'failed'
   isCancelling: boolean
+  /** Only for exports. Saving a trimmed copy takes no time worth measuring. */
+  progress: ClipProgress | null
   clip: SavedClip | null
   error: string | null
 }
@@ -19,10 +21,34 @@ export interface ClipJob {
 export function useClipJob() {
   const [job, setJob] = useState<ClipJob | null>(null)
 
+  useEffect(() => {
+    let isDisposed = false
+    let unsubscribe: (() => void) | null = null
+    void desktopClient
+      .subscribeClipProgress((progress) => {
+        setJob((current) => (current?.status === 'running' ? { ...current, progress } : current))
+      })
+      .then((stop) => {
+        if (isDisposed) {
+          stop()
+        } else {
+          unsubscribe = stop
+        }
+      })
+    return () => {
+      isDisposed = true
+      unsubscribe?.()
+    }
+  }, [])
+
   const run = useCallback(
-    async (recordingPath: string, save: () => Promise<SavedClip | null>) => {
-      const base = { recordingPath, isCancelling: false, clip: null, error: null }
-      setJob({ ...base, status: 'running' })
+    async (
+      recordingPath: string,
+      progress: ClipProgress | null,
+      save: () => Promise<SavedClip | null>,
+    ) => {
+      const base = { recordingPath, isCancelling: false, progress: null, clip: null, error: null }
+      setJob({ ...base, status: 'running', progress })
       try {
         const clip = await save()
         setJob(clip ? { ...base, status: 'done', clip } : null)
@@ -39,7 +65,15 @@ export function useClipJob() {
 
   const trim = useCallback(
     (recordingPath: string, range: ClipRange) =>
-      run(recordingPath, () => desktopClient.trimRecording(recordingPath, range)),
+      run(recordingPath, null, () => desktopClient.trimRecording(recordingPath, range)),
+    [run],
+  )
+
+  const exportClip = useCallback(
+    (recordingPath: string, range: ClipRange, format: ClipFormat) =>
+      run(recordingPath, { percent: 0, attempt: 1 }, () =>
+        desktopClient.exportRecording(recordingPath, range, format),
+      ),
     [run],
   )
 
@@ -50,7 +84,7 @@ export function useClipJob() {
     void desktopClient.cancelClipJob()
   }, [])
 
-  return { job, trim, cancel }
+  return { job, trim, exportClip, cancel }
 }
 
 export type ClipJobControls = ReturnType<typeof useClipJob>
