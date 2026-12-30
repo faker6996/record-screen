@@ -1,6 +1,6 @@
 # Báo cáo lỗi, cắt video và xuất file nhẹ
 
-Nhánh `feat/bug-report`. Mọi thứ chạy trên máy: không tài khoản, không tải gì lên mạng.
+Làm trên nhánh `feat/bug-report`, đã gộp vào `main`. Mọi thứ chạy trên máy: không tài khoản, không tải gì lên mạng.
 
 ## Tiến độ
 
@@ -88,3 +88,14 @@ Video "trang web" là trang nhiều chữ đang cuộn. Video "nhiễu" là hìn
 | Nhiễu, 60 giây, 1080p | MP4 | Báo quá lớn, gợi ý khoảng 44 giây | Không tạo file | 17 s |
 
 Lệch hình và tiếng sau khi xuất MP4 bằng đúng bản gốc ở cả đầu và cuối: 33,4 ms với video thử 10 giây (cả video, và đoạn 2,4–7,9) và với đoạn 7,5 giây cắt từ video 60 giây. Với video 60 giây có tiếng 384 kbps phải mã hoá lại, độ lệch tối đa 0,1 ms.
+
+## Đã thử trên app thật
+
+Bản debug trên Ubuntu 26.04 (X11), chạy trong màn hình ảo với thư mục cấu hình riêng, tắt micro:
+
+- Quay 8 giây, thông tin môi trường được ghi vào `recordings.json`.
+- Kéo đầu video, lưu bản cắt; xuất GIF của đoạn đã chọn; dùng form báo cáo trong lúc đang xuất.
+- Chép báo cáo vào clipboard; đóng rồi mở lại vẫn còn bản nháp; video cũ để trống OS và Display.
+- Huỷ giữa lúc xuất: không còn file dở, không còn tiến trình GStreamer, bản gốc giữ nguyên.
+
+Chưa thử: thoát app giữa lúc đang xuất, Wayland, Windows, macOS.
