@@ -28,6 +28,8 @@ declare global {
     __TAURI_INTERNALS__?: unknown
     /** Web preview only: starts as a new user with this Print key. */
     __RECORD_SCREEN_MOCK_PRINT_KEY__?: PrintKeyStatus
+    /** An older version finished the first-run dialog without offering the Print key. */
+    __RECORD_SCREEN_MOCK_UPDATED__?: boolean
     /** Web preview only: the version that GitHub offers. */
     __RECORD_SCREEN_MOCK_LATEST_VERSION__?: string
     /** Web preview only: recordings with a microphone fail with this error. */
@@ -92,6 +94,7 @@ const mockSnapshot: BootstrapSnapshot = {
     regionSourceOriginY: 0,
     regionSourceScaleFactorMilli: 1000,
     welcomeCompleted: true,
+    printKeyOffered: true,
   },
   captureTargets: [
     {
@@ -459,7 +462,11 @@ async function command<T>(
           settings: {
             ...mockSnapshot.settings,
             welcomeCompleted:
-              mockSnapshot.settings.welcomeCompleted && !window.__RECORD_SCREEN_MOCK_PRINT_KEY__,
+              mockSnapshot.settings.welcomeCompleted &&
+              (!window.__RECORD_SCREEN_MOCK_PRINT_KEY__ ||
+                window.__RECORD_SCREEN_MOCK_UPDATED__ === true),
+            printKeyOffered:
+              mockSnapshot.settings.printKeyOffered && !window.__RECORD_SCREEN_MOCK_PRINT_KEY__,
           },
         }) as T
       case 'get_recorder_snapshot':
@@ -647,6 +654,7 @@ async function command<T>(
         return structuredClone(mockPrintKey()) as T
       case 'complete_welcome':
         mockSnapshot.settings.welcomeCompleted = true
+        mockSnapshot.settings.printKeyOffered = true
         return structuredClone(mockSnapshot.settings) as T
       case 'reset_shortcuts':
         mockSnapshot.shortcuts = structuredClone(mockSnapshot.shortcuts.map((shortcut) => ({

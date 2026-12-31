@@ -41,6 +41,8 @@ export interface AppSettings {
   regionSourceScaleFactorMilli: number
   /** The first-run dialog was answered. */
   welcomeCompleted: boolean
+  /** The user has decided about the Print key. */
+  printKeyOffered: boolean
 }
 
 export interface CaptureTargetOption {

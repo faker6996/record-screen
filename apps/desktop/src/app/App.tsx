@@ -231,7 +231,9 @@ function LauncherApp() {
   const updateCheck = useUpdateCheck(snapshot?.appVersion, snapshot?.platform)
   const [welcomePrintKey, setWelcomePrintKey] = useState<PrintKeyStatus | null>(null)
   const [isWelcomeClosed, setIsWelcomeClosed] = useState(false)
-  const needsWelcome = snapshot?.settings.welcomeCompleted === false && !isWelcomeClosed
+  const isFirstRun = snapshot?.settings.welcomeCompleted === false
+  const needsWelcome =
+    (isFirstRun || snapshot?.settings.printKeyOffered === false) && !isWelcomeClosed
 
   useEffect(() => {
     if (!needsWelcome) {
@@ -442,7 +444,11 @@ function LauncherApp() {
     }
   }
 
-  const isWelcomeOpen = needsWelcome && welcomePrintKey !== null
+  // After an update there is only the Print key left to ask about.
+  const isWelcomeOpen =
+    needsWelcome &&
+    welcomePrintKey !== null &&
+    (isFirstRun || welcomePrintKey.state === 'available')
 
   async function closeWelcome() {
     // Close even when the answer cannot be saved: the app must stay usable.
@@ -523,6 +529,7 @@ function LauncherApp() {
       </main>
       {isWelcomeOpen ? (
         <WelcomeDialog
+          launchOnLoginByDefault={isFirstRun || currentSnapshot.settings.launchOnLogin}
           onClose={closeWelcome}
           onUpdateLaunchOnLogin={updateLaunchOnLogin}
           platform={currentSnapshot.platform}

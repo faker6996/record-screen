@@ -393,6 +393,7 @@ pub fn run() {
                 screenshot::start(app.handle(), screenshot::Trigger::Global);
             } else if !std::env::args().any(|arg| arg == launch_on_login::BACKGROUND_FLAG) {
                 window::open_launcher(app.handle())?;
+                print_key::refresh_in_background();
             }
             window::release_windows_when_idle(app.handle());
             schedule_macos_composite_selftest(app.handle());

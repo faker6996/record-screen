@@ -39,6 +39,9 @@ pub struct AppSettings {
     pub region_source_scale_factor_milli: u32,
     /// The first-run dialog was answered.
     pub welcome_completed: bool,
+    /// The user has decided about the Print key. Older versions finished the first-run dialog
+    /// without offering it on some desktops, so this is asked again after an update.
+    pub print_key_offered: bool,
     /// What the desktop ran for Print before it ran this app.
     pub previous_print_command: Option<String>,
 }
@@ -65,6 +68,7 @@ impl Default for AppSettings {
             region_source_origin_y: 0,
             region_source_scale_factor_milli: 1000,
             welcome_completed: false,
+            print_key_offered: false,
             previous_print_command: None,
         }
     }
@@ -384,6 +388,15 @@ mod tests {
         let settings: AppSettings = serde_json::from_value(merged).unwrap();
         assert!(!settings.launch_on_login);
         assert!(!settings.welcome_completed);
+    }
+
+    #[test]
+    fn an_update_offers_the_print_key_to_users_who_finished_the_welcome_dialog() {
+        let defaults = serde_json::to_value(AppSettings::default()).unwrap();
+        let merged = merge_json(defaults, serde_json::json!({ "welcomeCompleted": true }));
+        let settings: AppSettings = serde_json::from_value(merged).unwrap();
+        assert!(settings.welcome_completed);
+        assert!(!settings.print_key_offered);
     }
 
     #[test]

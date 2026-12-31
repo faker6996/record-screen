@@ -264,6 +264,38 @@ test.describe('first run', () => {
     await expect(page.getByRole('dialog')).toContainText('choose Allow or Share')
   })
 
+  test('an update offers Print again when the desktop still has it', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__RECORD_SCREEN_MOCK_UPDATED__ = true
+    })
+    await openAsNewUser(page, 'available')
+    // The answer from before the update stays.
+    await expect(page.getByRole('button', { name: 'Start when I log in' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Shortcuts' }).click()
+    await expect(page.getByRole('button', { name: 'Give Print back' })).toBeVisible()
+  })
+
+  test('an update asks nothing when Print already works', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__RECORD_SCREEN_MOCK_UPDATED__ = true
+      window.__RECORD_SCREEN_MOCK_PRINT_KEY__ = {
+        state: 'ready',
+        canGiveBack: true,
+        asksPermission: false,
+        command: 'record-screen-desktop --screenshot',
+      }
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Shortcuts' }).click()
+    await expect(page.getByRole('button', { name: 'Give Print back' })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
   test('switches turned off are respected and Escape changes nothing', async ({ page }) => {
     await openAsNewUser(page, 'available')
     await page.getByRole('button', { name: 'Use Print for screenshots' }).click()

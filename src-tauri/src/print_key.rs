@@ -109,6 +109,21 @@ pub(crate) fn take(app: &AppHandle) -> Result<PrintKeyStatus, String> {
     status(app)
 }
 
+/// Makes the desktop listen for Print again when it is already set to run Record Screen.
+///
+/// Version 0.1.46 saved the shortcut in an order that GNOME ignores until the next login. The
+/// setting outlives an update and even a reinstall, so it looks right while Print does nothing.
+pub(crate) fn refresh_in_background() {
+    std::thread::spawn(|| {
+        let Some(desktop) = desktop::current().filter(|desktop| desktop.runs_us()) else {
+            return;
+        };
+        if let Err(error) = desktop.refresh() {
+            crate::runtime_log::log_runtime_error(&format!("Print was not refreshed | {error}"));
+        }
+    });
+}
+
 pub(crate) fn give_back(app: &AppHandle) -> Result<PrintKeyStatus, String> {
     let desktop = desktop::current().ok_or(UNSUPPORTED)?;
     if desktop.runs_us() {
@@ -145,6 +160,10 @@ mod desktop {
         }
 
         pub(super) fn take(self, _command: &str) -> Result<Option<String>, String> {
+            match self {}
+        }
+
+        pub(super) fn refresh(self) -> Result<(), String> {
             match self {}
         }
 
@@ -263,6 +282,23 @@ mod desktop {
                         return Err(error);
                     }
                     Ok(None)
+                }
+            }
+        }
+
+        /// GNOME grabs the key of a custom shortcut when the shortcut appears in its list.
+        pub(super) fn refresh(self) -> Result<(), String> {
+            match self {
+                Self::Xfce => Ok(()),
+                Self::Gnome => {
+                    let paths = gnome_list(GNOME_CUSTOM_KEYS, GNOME_CUSTOM_LIST)?;
+                    let others: Vec<String> = paths
+                        .iter()
+                        .filter(|path| *path != GNOME_OUR_PATH)
+                        .cloned()
+                        .collect();
+                    gnome_set(GNOME_CUSTOM_KEYS, GNOME_CUSTOM_LIST, &format_list(&others))?;
+                    gnome_set(GNOME_CUSTOM_KEYS, GNOME_CUSTOM_LIST, &format_list(&paths))
                 }
             }
         }

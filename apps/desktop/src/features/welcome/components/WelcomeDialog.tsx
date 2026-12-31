@@ -6,6 +6,7 @@ import type { PrintKeyStatus, ShortcutBinding } from '../../../types/desktop'
 import { errorMessage } from '../../../utils/error-message'
 
 interface WelcomeDialogProps {
+  launchOnLoginByDefault: boolean
   onClose: () => Promise<void>
   onUpdateLaunchOnLogin: (enabled: boolean) => Promise<void>
   platform: string
@@ -14,6 +15,7 @@ interface WelcomeDialogProps {
 }
 
 export function WelcomeDialog({
+  launchOnLoginByDefault,
   onClose,
   onUpdateLaunchOnLogin,
   platform,
@@ -21,7 +23,7 @@ export function WelcomeDialog({
   screenshotShortcut,
 }: WelcomeDialogProps) {
   const [usePrint, setUsePrint] = useState(true)
-  const [launchOnLogin, setLaunchOnLogin] = useState(true)
+  const [launchOnLogin, setLaunchOnLogin] = useState(launchOnLoginByDefault)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const saveButtonRef = useRef<HTMLButtonElement | null>(null)
